@@ -1,0 +1,33 @@
+# Legacy C build (upstream)
+_obj
+*.so
+*.dylib
+
+# Build outputs
+/build/
+
+# Rust
+/target/
+**/*.rs.bk
+
+# macOS
+.DS_Store
+
+# vim
+*.swp
+*.swo
+.*.swp
+.*.swo
+
+# editors / IDEs
+.idea/
+.vscode/
+
+# N64 ROMs — never commit; users supply their own dumps
+*.z64
+*.n64
+*.v64
+*.rom
+
+# Personal deploy helper (HOST/USER specific, not for the repo)
+/deploy.sh

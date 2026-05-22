@@ -1,0 +1,18 @@
+[package]
+name        = "mupen64plus-input-zmq"
+version     = "0.1.0"
+edition     = "2024"
+license     = "GPL-2.0-or-later"
+publish     = false
+description = "Mupen64Plus input plugin driven by ZeroMQ messages"
+
+[lib]
+name       = "mupen64plus_input_zmq"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+zmq = "0.10"
+
+[profile.release]
+lto           = true
+codegen-units = 1
