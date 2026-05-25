@@ -1,0 +1,10 @@
+[package]
+name        = "mupen64-input-zmq-proxy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Standalone fan-out proxy for mupen64plus-input-zmq"
+publish     = false
+
+[dependencies]
+zmq = { workspace = true }

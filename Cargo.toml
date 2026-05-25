@@ -1,16 +1,13 @@
-[package]
-name        = "mupen64plus-input-zmq"
-version     = "0.1.0"
-edition     = "2024"
-license     = "GPL-2.0-or-later"
-publish     = false
-description = "Mupen64Plus input plugin driven by ZeroMQ messages"
+[workspace]
+resolver = "2"
+members  = ["plugin", "proxy"]
 
-[lib]
-name       = "mupen64plus_input_zmq"
-crate-type = ["cdylib", "rlib"]
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
 
-[dependencies]
+[workspace.dependencies]
 zmq = "0.10"
 
 [profile.release]
