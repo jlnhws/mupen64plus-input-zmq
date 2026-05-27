@@ -1,0 +1,140 @@
+<div class="conn-banner">disconnected — refresh after the visualizer is reachable</div>
+<header class="player-header">
+  <a href="/" class="back-link">← all players</a>
+  <button class="theme-toggle" id="theme-toggle" title="Toggle light/dark mode" aria-label="Toggle light/dark mode">☾</button>
+</header>
+<main class="player-main">
+  <div class="player-col">
+    <section class="card idle" id="player-card"></section>
+    <div class="tab-bar" role="tablist">
+      <button class="tab active" data-tab="charts" role="tab" aria-selected="true">charts</button>
+      <button class="tab" data-tab="stats"  role="tab" aria-selected="false">stats</button>
+    </div>
+    <div class="tab-pane" data-tab-pane="charts">
+      <div class="stick-charts">
+        <div class="stick-chart" id="chart-x-card">
+          <div class="stick-chart-header">
+            <span class="stick-chart-label">stick X</span>
+          </div>
+          <canvas id="chart-x"></canvas>
+        </div>
+        <div class="stick-chart" id="chart-y-card">
+          <div class="stick-chart-header">
+            <span class="stick-chart-label">stick Y</span>
+          </div>
+          <canvas id="chart-y"></canvas>
+        </div>
+      </div>
+    </div>
+    <div class="tab-pane" data-tab-pane="stats" hidden>
+    <div class="stats-panel">
+      <div class="stat"><span class="lbl">received</span><span class="val" id="stat-received">0</span></div>
+      <div class="stat"><span class="lbl">rate</span><span class="val" id="stat-rate">0 eps</span></div>
+      <div class="stat"><span class="lbl">dropped</span><span class="val" id="stat-dropped">0 (0.000%)</span></div>
+      <div class="stat"><span class="lbl">out-of-order</span><span class="val" id="stat-ooo">0</span></div>
+      <div class="stat" title="Events where any button or stick value differs from the previous payload — i.e. real state changes vs. steady-state repeats."><span class="lbl">transitions</span><span class="val" id="stat-transitions">0</span></div>
+      <div class="stat"><span class="lbl">last seq</span><span class="val" id="stat-seq">—</span></div>
+      <div class="stat"><span class="lbl">uptime</span><span class="val" id="stat-uptime">—</span></div>
+      <div class="stat"><span class="lbl">last event</span><span class="val" id="stat-last">—</span></div>
+    </div>
+    </div>
+  </div>
+  <div class="log-panel">
+    <div class="log-header">
+      <div class="mode-switch" id="mode-switch" role="radiogroup" aria-label="Log mode">
+        <span class="opt active" data-mode="all"     role="radio" aria-checked="true">ALL</span>
+        <span class="opt"        data-mode="changes" role="radio" aria-checked="false">CHANGES</span>
+        <span class="opt"        data-mode="raw"     role="radio" aria-checked="false">RAW</span>
+      </div>
+      <div class="filter-wrap">
+        <button class="filter-btn" id="filter-btn"
+                title="Filter the log. Default off; toggle in the popover.">⚙ FILTER</button>
+        <div class="filter-popover filter-off" id="filter-popover" role="dialog" aria-label="Log filter">
+          <div class="filter-enable-row">
+            <label class="filter-enable-label" for="filter-enable">
+              <span>enabled</span>
+              <span class="filter-toggle">
+                <input type="checkbox" id="filter-enable">
+                <span class="filter-toggle-slider"></span>
+              </span>
+            </label>
+          </div>
+          <hr>
+      <div class="group">
+        <div class="group-label">Face</div>
+        <div class="chips">
+          <span class="chip on" data-btn="a">A</span>
+          <span class="chip on" data-btn="b">B</span>
+          <span class="chip on" data-btn="z">Z</span>
+          <span class="chip on" data-btn="start">START</span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-label">Shoulders</div>
+        <div class="chips">
+          <span class="chip on" data-btn="l">L</span>
+          <span class="chip on" data-btn="r">R</span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-label">D-pad</div>
+        <div class="chips">
+          <span class="chip on" data-btn="dup">↑</span>
+          <span class="chip on" data-btn="ddown">↓</span>
+          <span class="chip on" data-btn="dleft">←</span>
+          <span class="chip on" data-btn="dright">→</span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-label">C-buttons</div>
+        <div class="chips">
+          <span class="chip on" data-btn="cup">↑</span>
+          <span class="chip on" data-btn="cdown">↓</span>
+          <span class="chip on" data-btn="cleft">←</span>
+          <span class="chip on" data-btn="cright">→</span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-label">Stick</div>
+        <div class="chips">
+          <span class="chip on" data-axis="x">X axis</span>
+          <span class="chip on" data-axis="y">Y axis</span>
+        </div>
+      </div>
+      <hr>
+      <div class="presets">
+        <button class="preset" data-preset="all">all</button>
+        <button class="preset" data-preset="none">none</button>
+        <button class="preset" data-preset="buttons">buttons only</button>
+        <button class="preset" data-preset="stick">stick only</button>
+      </div>
+        </div>
+      </div>
+      <button class="filter-btn active" id="autoscroll-btn"
+              title="Pin the log to the bottom as new events arrive.">↓ FOLLOW</button>
+      <button class="filter-btn" id="pause-btn"
+              title="Freeze the log so it stops appending new events.">⏸ PAUSE</button>
+      <button class="filter-btn right" id="reset-btn"
+              title="Clear all counters and the event log.">↺ RESET</button>
+    </div>
+    <div class="log-cols">
+      <span class="log-time">time</span>
+      <span class="log-seq">seq</span>
+      <span class="log-buttons">buttons</span>
+      <span class="log-stick">x</span>
+      <span class="log-stick">y</span>
+    </div>
+    <div class="log-cols-raw">
+      <span class="log-time">time</span>
+      <span class="log-seq">seq</span>
+      <span class="log-payload">
+        <span>payload</span>
+        <span class="mode-switch raw-fmt" id="raw-fmt" role="radiogroup" aria-label="Raw payload format">
+          <span class="opt active" data-fmt="hex" role="radio" aria-checked="true">HEX</span>
+          <span class="opt"        data-fmt="bin" role="radio" aria-checked="false">BIN</span>
+        </span>
+      </span>
+    </div>
+    <div class="log" id="log"></div>
+  </div>
+</main>

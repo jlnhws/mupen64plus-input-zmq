@@ -1,14 +1,15 @@
 [workspace]
 resolver = "2"
-members  = ["plugin", "proxy"]
+members  = ["plugin", "proxy", "visualizer"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "GPL-2.0-or-later"
 
 [workspace.dependencies]
-zmq = "0.10"
+zmq        = "0.10"
+serde_json = "1"
 
 [profile.release]
 lto           = true

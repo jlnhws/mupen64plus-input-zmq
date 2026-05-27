@@ -1,0 +1,246 @@
+:root, :root[data-theme="dark"] {
+  --bg:        #1a1a1a;
+  --card:      #232323;
+  --card-line: #353535;
+  --text:      #ddd;
+  --muted:     #888;
+  --surface:        #181818;   /* recessed bgs: log, charts, stat tiles */
+  --surface-line:   #262626;   /* gridlines / dividers on surfaces */
+  --surface-hover:  #2a2a2a;   /* hover bg, chip bg, toggle-off slider */
+  --text-dim:       #6c6c6c;   /* default log row */
+  --text-soft:      #777;      /* log seq, log buttons */
+  --silhouette: #1a1a1a;
+  --core:       #1a1a1a;
+  --rest:       #6f6f6f;
+  --rest-edge:  #2a2a2a;
+  --a:          #2864c8;
+  --b:          #46a85d;
+  --c:          #f5d23b;
+  --start:      #cc3a3a;
+  --shoulder:   #e0e0e0;
+  --dpad:       #ffffff;
+  --z:          #e0e0e0;
+  --stick:      #888888;
+  --stick-on:   #5fc4e0;
+  --accent:     #5fc4e0;
+  --chart-x:    #5fc4e0;
+  --chart-y:    #f5d23b;
+}
+:root[data-theme="light"] {
+  --bg:        #ebebed;
+  --card:      #d4d4d4;        /* light-grey card so the SVG cut-out gaps
+                                  (d-pad center, c-button gaps) don't show
+                                  stark white through the silhouette. */
+  --card-line: #c0c0c0;
+  --text:      #1a1a1a;
+  --muted:     #5a5a5a;
+  --surface:        #e2e2e4;
+  --surface-line:   #c4c4c4;
+  --surface-hover:  #d8d8d8;
+  --text-dim:       #555;
+  --text-soft:      #2f2f2f;
+  --silhouette: #5a5a5a;       /* mid-grey body — gentler than pure black
+                                  against a light page, still readable as
+                                  the controller shape. */
+  --core:       #5a5a5a;
+  --rest:       #2e2e2e;        /* dark grey button rest, visible on the
+                                  lighter silhouette + cut-out gaps. */
+  --rest-edge:  #1a1a1a;
+  --shoulder:   #f0f0f0;
+  --dpad:       #ffffff;
+  --z:          #f0f0f0;
+  --stick:      #2e2e2e;
+  --stick-on:   #38bdf8;        /* sky-400 — brighter than the accent so the stick
+                                  knob + readout pop against the medium-grey silhouette */
+  --accent:     #0284c7;        /* sky-600 — accent for UI chrome on light surfaces */
+  --chart-x:    #0284c7;
+  --chart-y:    #b45309;        /* deep amber — y chart line on light bg */
+}
+* { box-sizing: border-box; }
+html, body {
+  /* Defensive: stop any single overflowing element from making the
+     whole page wider than the viewport, which would make iOS Safari
+     zoom out and skip the mobile media query entirely. */
+  max-width: 100%;
+  overflow-x: hidden;
+}
+body {
+  margin: 0;
+  padding: 14px 18px;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px -apple-system, system-ui, "Helvetica Neue", sans-serif;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--card-line);
+  border-radius: 12px;
+  padding: 14px 18px 8px 18px;
+}
+.card.idle { opacity: 0.45; }
+.card header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.card h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: 0.06em;
+}
+.hb {
+  color: #58c46e;
+  font-size: 10px;
+  transition: color 200ms;
+}
+.card.idle .hb { color: #884444; }
+
+svg.pad { width: 100%; height: auto; display: block; }
+
+.body-silhouette { fill: var(--silhouette); }
+.silhouette-back { fill: var(--silhouette); pointer-events: none; }
+.core            { fill: var(--core); pointer-events: none; }
+.nintendo        { fill: var(--core); pointer-events: none; }
+
+.btn {
+  fill: var(--rest);
+  transition: fill 60ms ease-out;
+}
+.btn.pressed.a        { fill: var(--a); }
+.btn.pressed.b        { fill: var(--b); }
+.btn.pressed.c        { fill: var(--c); }
+.btn.pressed.start    { fill: var(--start); }
+.btn.pressed.shoulder { fill: var(--shoulder); }
+.btn.pressed.dpad     { fill: var(--dpad); }
+.btn.pressed.z        { fill: var(--z); }
+.btn.shoulder, .btn.z {
+  stroke: var(--rest-edge);
+  stroke-width: 1;
+}
+
+.stick-knob {
+  fill: var(--stick);
+  transition: transform 30ms linear, fill 80ms ease-out;
+}
+.stick-knob.active {
+  fill: var(--stick-on);
+}
+.stick-readout {
+  font: 600 13px ui-monospace, "SF Mono", Menlo, monospace;
+  fill: var(--stick-on);
+  text-anchor: middle;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 80ms ease-out;
+}
+.stick-readout.active { opacity: 1; }
+
+text.lbl {
+  pointer-events: none;
+  font: 600 11px sans-serif;
+  text-anchor: middle;
+  fill: white;
+}
+
+/* L / R / Z labels: white on the dark rest fill, dark when pressed flips
+   the rest to a light fill (otherwise white-on-white). The text is placed
+   directly after its <rect> in the SVG so the adjacent-sibling selector
+   catches the pressed state. */
+text.btn-lbl { pointer-events: none; fill: white; }
+.btn.pressed + text.btn-lbl { fill: #1a1a1a; }
+
+.conn-banner {
+  position: fixed; left: 50%; top: 8px; transform: translateX(-50%);
+  background: #5a3030; color: #f4d4d4;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  display: none;
+  z-index: 100;
+}
+body.disconnected .conn-banner { display: block; }
+
+.back-link {
+  color: var(--muted); text-decoration: none; font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.back-link:hover { color: var(--accent); }
+
+.theme-toggle {
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--card-line);
+  border-radius: 999px;
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+  font: 14px/1 -apple-system, system-ui, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 120ms, color 120ms;
+  margin-left: auto;
+}
+.theme-toggle:hover { background: var(--surface-hover); }
+
+
+
+/* iOS-style toggle, used by every page that needs an on/off switch. */
+.filter-toggle {
+  position: relative;
+  display: inline-block;
+  width: 30px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.filter-toggle input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 2;
+}
+.filter-toggle-slider {
+  position: absolute;
+  inset: 0;
+  background: var(--surface-hover);
+  border: 1px solid var(--card-line);
+  border-radius: 999px;
+  transition: background 120ms, border-color 120ms;
+}
+.filter-toggle-slider::before {
+  content: "";
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--muted);
+  border-radius: 50%;
+  transition: transform 140ms ease, background 120ms;
+}
+.filter-toggle input:checked + .filter-toggle-slider {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.filter-toggle input:checked + .filter-toggle-slider::before {
+  transform: translate(14px, -50%);
+  background: #0a0a0a;
+}
+.filter-toggle input:focus-visible + .filter-toggle-slider {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Phone-sized viewports: trim chrome and let toolbars wrap. */
+@media (max-width: 640px) {
+  body { padding: 10px; }
+}

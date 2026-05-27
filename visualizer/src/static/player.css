@@ -1,0 +1,417 @@
+.player-header {
+  display: flex; align-items: center; gap: 14px;
+  max-width: 1300px; margin: 0 auto 10px auto;
+  padding: 0 8px;
+  flex-wrap: wrap;
+}
+.player-main {
+  display: grid;
+  grid-template-columns: minmax(420px, 540px) 1fr;
+  gap: 20px;
+  max-width: 1300px;
+  margin: 0 auto;
+  padding: 0 8px;
+  /* Columns stretch (grid default) so log-panel matches player-col height. */
+}
+.player-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.player-col > #player-card {
+  max-width: 360px;
+  align-self: center;
+  width: 100%;
+}
+@media (max-width: 1100px) {
+  .player-main { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .player-main { padding: 0; gap: 14px; }
+  .player-header { padding: 0; margin-bottom: 12px; }
+  .player-col > #player-card { max-width: 100%; }
+  .stick-charts { grid-template-columns: 1fr; }
+  .log-header { flex-wrap: wrap; row-gap: 6px; padding: 9px 12px; }
+  .log-header .right { margin-left: 0; }
+  .log-cols, .log-entry {
+    grid-template-columns: 68px 50px minmax(0, 1fr) 38px 38px;
+    column-gap: 8px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .log-cols-raw, .log-entry.raw {
+    grid-template-columns: 68px 50px minmax(0, 1fr);
+    column-gap: 8px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .log, .log-entry { font-size: 12px; }
+}
+
+/* Tab bar for switching between stats and stick charts. */
+.tab-bar {
+  display: flex;
+  gap: 2px;
+  margin-top: 14px;
+  border-bottom: 1px solid var(--card-line);
+}
+.tab {
+  background: transparent;
+  border: none;
+  padding: 8px 16px;
+  cursor: pointer;
+  color: var(--muted);
+  font: 600 11px ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color 120ms, border-color 120ms;
+}
+.tab:not(.active):hover { color: var(--text); }
+.tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.tab-pane {
+  margin-top: 8px;
+}
+.tab-pane.hidden { display: none; }
+
+/* Stick trace charts. */
+.stick-charts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.stick-chart {
+  background: var(--surface);
+  border: 1px solid var(--card-line);
+  border-radius: 6px;
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.stick-chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.stick-chart-label {
+  font: 600 11px ui-monospace, monospace;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.stick-chart canvas {
+  display: block;
+  width: 100%;
+  height: 140px;
+  background: var(--surface);
+  border-radius: 4px;
+}
+
+.stats-panel {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.stat {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--card-line);
+  border-radius: 4px;
+}
+.stat .lbl {
+  font-size: 11px; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.06em;
+}
+.stat .val {
+  font: 600 15px ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--text);
+}
+
+.log-panel {
+  background: var(--surface);
+  border: 1px solid var(--card-line);
+  border-radius: 8px;
+  display: grid;
+  /* minmax(0, 1fr) on the log row prevents .log's content from growing
+     the panel — without the 0 lower bound, every appended entry would
+     feed back into the parent grid's row size. */
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-height: 480px;
+}
+.log-header {
+  flex-shrink: 0;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--card-line);
+  font-size: 13px; color: var(--muted);
+  display: flex; gap: 10px; align-items: center;
+}
+.log-header .title { color: var(--text); font-weight: 600; }
+.log-header .right { margin-left: auto; }
+
+/* Column headers, fixed above the scrolling log. Same grid as log-entry. */
+.log-cols {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 108px 78px minmax(0, 1fr) 54px 54px;
+  column-gap: 16px;
+  padding: 6px 14px 6px 12px;
+  border-bottom: 1px solid var(--card-line);
+  font: 600 10px ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.log-cols .log-time, .log-cols .log-buttons { text-align: left; }
+.log-cols .log-seq, .log-cols .log-stick { text-align: right; }
+
+.log {
+  overflow-y: auto;
+  font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+  padding: 6px 0;
+  /* When the user is reading scrollback (FOLLOW off or paused), keep
+     scroll-anchoring on so removeChild(firstChild) during ring-buffer
+     eviction doesn't drift their view upward over time. */
+  overflow-anchor: auto;
+}
+/* When FOLLOW is actively pinning to the bottom, anchoring would fight our
+   explicit scrollTop = scrollHeight on every append — turn it off there. */
+.log.scroll-locked { overflow-y: hidden; overflow-anchor: none; }
+
+/* Column headers are only meaningful for the aligned pretty modes. */
+/* RAW mode swaps in its own column headers (time · seq · payload). */
+.log-cols-raw {
+  display: none;
+  grid-template-columns: 108px 78px minmax(0, 1fr);
+  column-gap: 16px;
+  padding: 4px 14px 4px 12px;
+  border-bottom: 1px solid var(--card-line);
+  font: 600 10px ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  align-items: center;
+}
+.log-cols-raw .log-time, .log-cols-raw .log-payload { text-align: left; }
+.log-cols-raw .log-seq { text-align: right; }
+.log-panel.mode-raw .log-cols     { display: none; }
+.log-panel.mode-raw .log-cols-raw { display: grid; }
+
+/* Pretty mode: aligned columns. */
+.log-entry {
+  display: grid;
+  grid-template-columns: 108px 78px minmax(0, 1fr) 54px 54px;
+  column-gap: 16px;
+  padding: 1px 14px 1px 12px;
+  color: var(--text-dim);
+  align-items: baseline;
+  border-left: 2px solid transparent;
+}
+.log-entry.transition {
+  color: var(--accent);
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.log-time   { color: var(--text-dim); opacity: 0.7; }
+.log-entry.transition .log-time { color: var(--accent); opacity: 0.7; }
+.log-seq    { color: var(--text-soft); text-align: right; }
+.log-buttons {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.log-stick  {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.log-stick.nonzero { color: var(--text); }
+.log-entry.transition .log-stick { color: var(--accent); }
+
+/* Raw mode: three aligned columns (time · seq · payload). The payload
+   column wraps long JSON; raw byte payloads stay on one line. */
+.log-entry.raw {
+  display: grid;
+  grid-template-columns: 108px 78px minmax(0, 1fr);
+  column-gap: 16px;
+  padding: 1px 14px 1px 12px;
+  color: var(--muted);
+  background: none;
+  font-size: 12px;
+  align-items: baseline;
+  border-left: 2px solid transparent;
+}
+.log-entry.raw .log-time    { color: var(--text-dim); }
+.log-entry.raw .log-seq     { color: var(--text-soft); text-align: right; }
+.log-entry.raw .log-payload {
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--text);
+}
+.log-entry.unparsed             { color: #d4924a; border-left-color: #d4924a; }
+.log-entry.unparsed .log-payload { color: #d4924a; }
+
+/* All / Changes switch */
+.mode-switch {
+  display: inline-flex;
+  background: var(--surface);
+  border: 1px solid var(--card-line);
+  border-radius: 999px;
+  padding: 2px;
+  font: 600 12px ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  user-select: none;
+}
+.mode-switch .opt {
+  padding: 4px 14px;
+  border-radius: 999px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+.mode-switch .opt.active {
+  background: var(--accent);
+  color: #0a0a0a;
+}
+
+/* The HEX/BIN switch lives inside the raw column header's payload
+   cell. Compacter than the ALL/CHANGES/RAW switch to fit the row. */
+.log-cols-raw .log-payload {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.raw-fmt {
+  font-size: 9px;
+  padding: 1px;
+  letter-spacing: 0.06em;
+}
+.raw-fmt .opt { padding: 2px 8px; }
+
+/* FILTER button is wrapped by .filter-wrap so the popover can anchor
+   relative to the button, not to the whole log header. */
+.filter-wrap {
+  position: relative;
+  display: inline-block;
+}
+.filter-btn {
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--card-line);
+  padding: 5px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font: 600 12px ui-monospace, monospace;
+  letter-spacing: 0.04em;
+  transition: color 120ms, border-color 120ms, background 120ms;
+}
+.filter-btn:not(.disabled):hover { background: var(--surface-hover); color: var(--text); }
+.filter-btn.active { color: var(--accent); border-color: var(--accent); }
+.filter-btn.open { color: var(--accent); border-color: var(--accent); }
+.filter-btn.disabled { opacity: 0.35; cursor: not-allowed; }
+
+.filter-enable-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.filter-enable-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  user-select: none;
+}
+/* .filter-toggle{,-slider} styles live in BASE_CSS — shared across pages. */
+
+.filter-popover {
+  position: absolute;
+  top: calc(100% + 6px);   /* directly below the FILTER button */
+  right: 0;                /* right edge aligned with button (popover hangs left) */
+  background: var(--card);
+  border: 1px solid var(--card-line);
+  border-radius: 6px;
+  padding: 12px;
+  z-index: 50;
+  display: none;
+  width: 320px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.filter-popover.open { display: block; }
+
+/* When the filter switch is OFF, gray out the chips/presets/labels so it's
+   obvious they have no effect until the switch is flipped to ON. */
+.filter-popover.filter-off .group,
+.filter-popover.filter-off .presets,
+.filter-popover.filter-off hr {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.filter-popover .group {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  gap: 6px;
+  margin-bottom: 6px;
+  align-items: center;
+}
+.filter-popover .group-label {
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.filter-popover .chips {
+  display: flex; flex-wrap: wrap; gap: 4px;
+}
+.filter-popover .chip {
+  background: var(--surface-hover);
+  color: var(--muted);
+  border: 1px solid var(--card-line);
+  padding: 4px 10px;
+  border-radius: 3px;
+  cursor: pointer;
+  font: 600 11px ui-monospace, monospace;
+  user-select: none;
+  min-width: 24px;
+  text-align: center;
+  transition: background 100ms, color 100ms, border-color 100ms;
+}
+.filter-popover .chip.on {
+  background: var(--accent);
+  color: #0a0a0a;
+  border-color: var(--accent);
+}
+.filter-popover hr {
+  border: none;
+  border-top: 1px solid var(--card-line);
+  margin: 10px 0;
+}
+.filter-popover .presets {
+  display: flex; gap: 4px; flex-wrap: wrap;
+}
+.filter-popover .preset {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--card-line);
+  padding: 4px 12px;
+  border-radius: 3px;
+  cursor: pointer;
+  font: 11px ui-monospace, monospace;
+  flex: 1;
+  letter-spacing: 0.04em;
+}
+.filter-popover .preset:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
