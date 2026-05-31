@@ -1,0 +1,15 @@
+<div class="conn-banner">disconnected — refresh after the visualizer is reachable</div>
+<header class="admin-bar">
+  <a href="/" class="back-link">← overview</a>
+  <h1>Admin</h1>
+  <span class="spacer"></span>
+  <label class="reset-count-label" for="reset-count">glitches</label>
+  <input class="reset-count" id="reset-count" type="number"
+         min="0" max="99" value="1"
+         title="Refill every player's glitch pool to this amount">
+  <button class="reset-btn" id="reset-btn"
+          title="Refill every player's glitches and clear active ones">↺ reset</button>
+  <button class="theme-toggle" id="theme-toggle"
+          title="Toggle light/dark mode" aria-label="Toggle light/dark mode">☾</button>
+</header>
+<div class="admin-grid" id="grid"></div>

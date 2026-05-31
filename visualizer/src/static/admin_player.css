@@ -1,0 +1,228 @@
+.admin-header {
+  display: flex; align-items: center; gap: 14px;
+  max-width: 1300px; margin: 0 auto 10px auto;
+  padding: 0 8px;
+  flex-wrap: wrap;
+}
+.admin-header h1 {
+  margin: 0;
+  font: 600 13px ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.admin-header .spacer { flex: 1; }
+.admin-header .connstate {
+  font: 11px ui-monospace, monospace;
+  color: var(--muted);
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.admin-header .connstate::before {
+  content: "";
+  width: 8px; height: 8px;
+  background: var(--muted);
+  border-radius: 50%;
+  transition: background 120ms;
+}
+.admin-header .connstate.ok::before    { background: #58c46e; }
+.admin-header .connstate.error::before { background: #d4924a; }
+
+.admin-main {
+  display: grid;
+  grid-template-columns: minmax(420px, 540px) 1fr;
+  gap: 20px;
+  max-width: 1300px;
+  margin: 0 auto;
+  padding: 0 8px;
+}
+@media (max-width: 1100px) { .admin-main { grid-template-columns: 1fr; } }
+
+.admin-col {
+  display: flex; flex-direction: column; gap: 12px;
+}
+.admin-col > #player-card { max-width: 360px; align-self: center; width: 100%; }
+
+/* Override toggle lives in the player card's header, pinned right.
+   Override the .card header's baseline alignment so the toggle pill
+   and the h2 sit centered. */
+.player-card.on { border-color: var(--accent); }
+.player-card header { align-items: center; }
+.header-override {
+  margin-left: auto;
+  display: flex; align-items: center; gap: 10px;
+}
+.header-override .label {
+  font: 600 10px ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.header-override .state-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--card-line);
+  color: var(--muted);
+  font: 600 10px ui-monospace, monospace;
+  letter-spacing: 0.08em;
+}
+.player-card.on .state-pill {
+  background: var(--accent);
+  color: #0a0a0a;
+  border-color: var(--accent);
+}
+
+.stat-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.stat-tile {
+  background: var(--surface);
+  border: 1px solid var(--card-line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.stat-tile .h {
+  font: 600 10px ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+.stat-tile .v {
+  font: 600 14px ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--text);
+  min-height: 1.2em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Glitch pool + glitch cast panel — directly mutates proxy state via
+   /admin/set_glitches and /admin/cast. */
+.admin-controls {
+  background: var(--surface);
+  border: 1px solid var(--card-line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.admin-controls .row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.admin-controls .row .h {
+  font: 600 10px ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  min-width: 56px;
+}
+.glitch-adjust {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.glitch-adjust button {
+  width: 26px; height: 26px;
+  border-radius: 6px;
+  background: var(--card);
+  border: 1px solid var(--card-line);
+  color: var(--text);
+  cursor: pointer;
+  font: 700 14px ui-monospace, monospace;
+}
+.glitch-adjust button:hover { background: var(--surface-hover); border-color: var(--accent); }
+.glitch-adjust button:disabled { opacity: 0.4; cursor: not-allowed; }
+.glitch-adjust .val {
+  min-width: 30px;
+  text-align: center;
+  font: 700 14px ui-monospace, monospace;
+  color: var(--text);
+}
+/* Per-glitch pill that doubles as live state ind + trigger. Inactive
+   = muted card-coloured pill; active = accent ring + countdown. */
+#glitch-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.glitch-cast-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--card-line);
+  color: var(--text);
+  cursor: pointer;
+  font: 600 11px ui-monospace, monospace;
+  transition: background 120ms, border-color 120ms, color 120ms;
+}
+.glitch-cast-pill:hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+  border-color: var(--accent);
+}
+.glitch-cast-pill.active {
+  background: color-mix(in srgb, var(--accent) 22%, var(--card));
+  border-color: var(--accent);
+}
+.glitch-cast-pill .countdown {
+  color: var(--accent);
+  font-weight: 700;
+}
+.glitch-cast-pill .countdown:empty { display: none; }
+.glitch-cast-pill .clear {
+  display: none;
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  line-height: 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  margin-left: 2px;
+  transition: color 80ms, background 80ms, border-color 80ms;
+}
+.glitch-cast-pill.active .clear { display: inline-block; }
+.glitch-cast-pill .clear:hover {
+  color: #d4924a;
+  border-color: #d4924a;
+  background: color-mix(in srgb, #d4924a 12%, transparent);
+}
+
+.keymap-card {
+  background: var(--surface);
+  border: 1px solid var(--card-line);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+.keymap-card h3 {
+  margin: 0 0 8px 0;
+  font: 600 10px ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.keymap-card .grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 12px;
+  row-gap: 4px;
+  font: 11.5px ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--text-dim);
+}
+.keymap-card .grid b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* .filter-toggle{,-slider} styles live in BASE_CSS — shared across pages. */

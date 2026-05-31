@@ -187,7 +187,34 @@ body.disconnected .conn-banner { display: block; }
 }
 .theme-toggle:hover { background: var(--surface-hover); }
 
+/* Per-tile glitch indicator on the overview / admin overview grids.
+   The inner `.glitch-status` grid does the actual layout. */
+.mini-status {
+  margin-top: 4px;
+  min-height: 32px;
+}
 
+/* Shared two-column grid used by .mini-status on the overview tiles,
+   the admin overview tiles, and the per-player card. Labels in column
+   1 and values in column 2 so "glitches available:" and "affected by:"
+   align like a small table. */
+.glitch-status {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 8px;
+  row-gap: 2px;
+  font: 11px ui-monospace, "SF Mono", Menlo, monospace;
+}
+.glitch-status .lbl { color: var(--muted); }
+.glitch-status .val {
+  color: var(--text);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.glitch-status .val.empty    { color: var(--text-dim); font-weight: 600; }
+.glitch-status .val.affected { color: var(--accent); font-weight: 600; }
+/* Greyed out when nothing's affecting the slot. */
+.glitch-status .val.affected.none { color: var(--text-dim); font-weight: 400; }
 
 /* iOS-style toggle, used by every page that needs an on/off switch. */
 .filter-toggle {

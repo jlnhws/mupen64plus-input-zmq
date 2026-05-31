@@ -1,10 +1,12 @@
 //! HTML page assembly. Each public render function returns a full
-//! `text/html` document built by concatenating static assets we embed
-//! at compile time (`include_str!`).
+//! `text/html` document built by concatenating the static assets we
+//! embed at compile time (`include_str!`). The shared head/body/script
+//! layout matches the Python `_wrap()` exactly so the JS expectations
+//! (CSS class names, element IDs, WebSocket URLs) stay identical.
 
 const N64_BODY_PATH: &str = include_str!("static/n64_body_path.txt");
-const THEME_INIT_JS: &str = include_str!("static/theme_init.js");
-const BASE_CSS:      &str = include_str!("static/base.css");
+const THEME_INIT_JS:  &str = include_str!("static/theme_init.js");
+const BASE_CSS:       &str = include_str!("static/base.css");
 
 const INDEX_PAGE_CSS:  &str = include_str!("static/index.css");
 const INDEX_PAGE_BODY: &str = include_str!("static/index_body.html");
@@ -14,9 +16,22 @@ const PLAYER_PAGE_CSS:  &str = include_str!("static/player.css");
 const PLAYER_PAGE_BODY: &str = include_str!("static/player_body.html");
 const PLAYER_PAGE_JS:   &str = include_str!("static/player.js");
 
+const ADMIN_INDEX_CSS:  &str = include_str!("static/admin_index.css");
+const ADMIN_INDEX_BODY: &str = include_str!("static/admin_index_body.html");
+const ADMIN_INDEX_JS:   &str = include_str!("static/admin_index.js");
+
+const ADMIN_PLAYER_CSS:  &str = include_str!("static/admin_player.css");
+const ADMIN_PLAYER_BODY: &str = include_str!("static/admin_player_body.html");
+const ADMIN_PLAYER_JS:   &str = include_str!("static/admin_player.js");
+
 const SHARED_JS_BODY: &str = include_str!("static/shared.js");
 
+/// SHARED_JS in Python prepends `const N64_BODY_PATH = ...;` to the
+/// hand-written script. We do the same at render time so the JS file
+/// on disk stays a clean script you can lint.
 fn shared_js() -> String {
+    // The path is a long single line with no embedded quotes or
+    // newlines, so JSON-ifying it is just wrapping in quotes.
     let path = N64_BODY_PATH.trim();
     format!("const N64_BODY_PATH = \"{path}\";\n{SHARED_JS_BODY}")
 }
@@ -53,5 +68,23 @@ pub fn player_html() -> String {
         PLAYER_PAGE_CSS,
         PLAYER_PAGE_BODY,
         PLAYER_PAGE_JS,
+    )
+}
+
+pub fn admin_index_html() -> String {
+    wrap(
+        "Admin — mupen64plus-input-zmq",
+        ADMIN_INDEX_CSS,
+        ADMIN_INDEX_BODY,
+        ADMIN_INDEX_JS,
+    )
+}
+
+pub fn admin_player_html() -> String {
+    wrap(
+        "Admin player — mupen64plus-input-zmq",
+        ADMIN_PLAYER_CSS,
+        ADMIN_PLAYER_BODY,
+        ADMIN_PLAYER_JS,
     )
 }

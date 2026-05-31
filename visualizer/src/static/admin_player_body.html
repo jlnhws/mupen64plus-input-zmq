@@ -1,0 +1,66 @@
+<div class="conn-banner">disconnected — refresh after the visualizer is reachable</div>
+<header class="admin-header">
+  <a href="/admin" class="back-link">← admin</a>
+  <h1 id="title">Admin · Player ?</h1>
+  <span class="spacer"></span>
+  <span class="connstate" id="connstate">connecting…</span>
+  <button class="theme-toggle" id="theme-toggle"
+          title="Toggle light/dark mode" aria-label="Toggle light/dark mode">☾</button>
+</header>
+
+<main class="admin-main">
+  <div class="admin-col">
+    <section class="card idle" id="player-card"></section>
+  </div>
+  <div class="admin-col">
+    <section class="admin-controls">
+      <div class="row">
+        <span class="h">glitches</span>
+        <span class="glitch-adjust">
+          <button type="button" id="glitch-dec" aria-label="decrement glitches">−</button>
+          <span class="val" id="glitch-val">…</span>
+          <button type="button" id="glitch-inc" aria-label="increment glitches">+</button>
+        </span>
+      </div>
+      <div class="row">
+        <span class="h">trigger</span>
+        <span id="glitch-pills"></span>
+      </div>
+      <div class="row" title="When on, active glitches still affect this slot's admin-override input (testing aid)">
+        <span class="h">glitch admin overrides</span>
+        <span class="filter-toggle">
+          <input type="checkbox" id="glitch-admin-toggle">
+          <span class="filter-toggle-slider"></span>
+        </span>
+      </div>
+    </section>
+
+    <section class="keymap-card">
+      <h3>Keymap</h3>
+      <div class="grid">
+        <b>WASD</b>          <span>analog stick</span>
+        <b>Shift + WASD</b>  <span>D-pad</span>
+        <b>IJKL</b>          <span>C-buttons</span>
+        <b>N</b>             <span>A</span>
+        <b>H</b>             <span>B</span>
+        <b>Z</b>             <span>Z trigger</span>
+        <b>[ &nbsp; ]</b>    <span>L / R triggers</span>
+        <b>Enter</b>         <span>Start</span>
+      </div>
+    </section>
+
+    <section class="keymap-card">
+      <h3>Glitches</h3>
+      <div class="grid">
+        <b>DUP, DDOWN, DLEFT, DRIGHT</b>
+        <span>Invert X axis for all other players</span>
+        <b>CUP, CLEFT, CRIGHT</b>
+        <span>Swap A/B for all other players</span>
+        <b>L, R</b>
+        <span>Drop ~80% of inputs for all other players (intermittent / laggy)</span>
+        <b>DUP, CDOWN</b>
+        <span>Afflict your paired neighbor (P1↔P2, P3↔P4) to mirror your input</span>
+      </div>
+    </section>
+  </div>
+</main>

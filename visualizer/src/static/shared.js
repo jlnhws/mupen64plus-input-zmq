@@ -13,7 +13,14 @@ function controllerSVG(slot) {
     <rect class="silhouette-back" x="60"  y="130" width="107" height="107"/>
     <rect class="silhouette-back" x="431" y="114" width="108" height="110"/>
     <path class="body-silhouette" fill-rule="evenodd" d="${N64_BODY_PATH}"/>
+    <!-- Lights are drawn on top of the silhouette so the d-pad rects below
+         define the cross shape directly, rather than being clipped by the
+         silhouette's existing (asymmetric) cross hole. -->
     <g class="lights">
+      <!-- D-pad rendered as four <path>s so we can round only the outer
+           corners of the cross. The inner corners (where the arms meet)
+           stay sharp, so the four arms join seamlessly into a + with
+           rounded tips. -->
       <path data-btn="dup"    class="btn dpad" d="M 100 134 H 127 A 3 3 0 0 1 130 137 V 167 H 97 V 137 A 3 3 0 0 1 100 134 Z"/>
       <path data-btn="ddown"  class="btn dpad" d="M 97 200 H 130 V 230 A 3 3 0 0 1 127 233 H 100 A 3 3 0 0 1 97 230 Z"/>
       <path data-btn="dleft"  class="btn dpad" d="M 67 167 H 97 V 200 H 67 A 3 3 0 0 1 64 197 V 170 A 3 3 0 0 1 67 167 Z"/>
@@ -89,6 +96,98 @@ function parseTopicSlot(topic) {
   if (!m) return null;
   const s = parseInt(m[1], 10);
   return (s >= 0 && s <= 3) ? s : null;
+}
+
+// Shared proxy-state subscriber. Every page that wants to render
+// per-slot status info (glitch pool, active glitch countdowns) calls
+// subscribeProxyState(callback) — the callback fires once with the
+// current snapshot on connect, then again on every transition pushed
+// by the proxy. A best-effort skew compensation maps the proxy's
+// monotonic clock onto the browser's so countdowns stay accurate
+// across machines.
+function subscribeProxyState(onSnap) {
+  let serverEpochMs = 0;   // proxy now_ms at last snapshot
+  let localEpochMs  = 0;   // performance.now() when that snapshot arrived
+  let lastSnap      = null;
+
+  function connect() {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(`${proto}//${location.host}/ws/state`);
+    ws.onmessage = (e) => {
+      let snap;
+      try { snap = JSON.parse(e.data); } catch { return; }
+      serverEpochMs = snap.now_ms || 0;
+      localEpochMs  = performance.now();
+      lastSnap      = snap;
+      onSnap(snap);
+    };
+    ws.onclose = () => setTimeout(connect, 1500);
+  }
+  connect();
+
+  // serverNow() returns the proxy's current monotonic clock, projected
+  // from the most recent snapshot via the browser's wall-clock delta.
+  return {
+    serverNow: () => serverEpochMs + (performance.now() - localEpochMs),
+    last:      () => lastSnap,
+  };
+}
+
+// Pretty seconds-with-1-decimal countdown for a deadline.
+function fmtCountdown(deadlineMs, serverNow) {
+  const remaining = Math.max(0, deadlineMs - serverNow);
+  return (remaining / 1000).toFixed(1) + " s";
+}
+
+const GLITCH_LABELS = {
+  invert_x:        "invert X",
+  swap_ab:         "swap A/B",
+  packet_loss:     "packet loss",
+  mirror_neighbor: "mirror neighbor",
+};
+const glitchLabel = (n) => GLITCH_LABELS[n] || n;
+
+// Two-column grid: "glitches available: N" on row 1, "affected by:
+// <list>" on row 2. Labels and values line up across both rows.
+// Shared by the overview tiles and the per-player status strip so
+// the look is identical on every page that surfaces glitch state.
+function glitchStatusHtml(snap, serverNow, slot) {
+  if (!snap || !snap.active_glitches) return "—";
+  const n = (snap.glitches || [])[slot] ?? 0;
+  const actives = Object.entries(snap.active_glitches)
+    .filter(([, c]) => ((c.active_until_ms || [])[slot] || 0) > serverNow)
+    .map(([name, c]) => {
+      const until = (c.active_until_ms || [])[slot] || 0;
+      return `${glitchLabel(name)} ${fmtCountdown(until, serverNow)}`;
+    });
+  const affectedCls = actives.length ? "affected" : "affected none";
+  const affectedTxt = actives.length ? actives.join(" · ") : "none";
+  return (
+    `<div class="glitch-status">` +
+      `<span class="lbl">glitches available:</span>` +
+      `<span class="val ${n === 0 ? "empty" : ""}">${n}</span>` +
+      `<span class="lbl">affected by:</span>` +
+      `<span class="val ${affectedCls}">${affectedTxt}</span>` +
+    `</div>`
+  );
+}
+
+function renderStatusStrip(containerId, snap, serverNow, slot) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  el.innerHTML = glitchStatusHtml(snap, serverNow, slot);
+}
+
+// Convenience: subscribe to /ws/state and render a strip for `slot`
+// at ~4 Hz so the countdown ticks even between server pushes.
+function mountStatusStrip(containerId, slot) {
+  const subs = subscribeProxyState((snap) =>
+    renderStatusStrip(containerId, snap, subs.serverNow(), slot));
+  setInterval(() => {
+    const snap = subs.last();
+    if (snap) renderStatusStrip(containerId, snap, subs.serverNow(), slot);
+  }, 250);
+  return subs;
 }
 
 // Theme toggle: pairs with the inline head script that picks the initial

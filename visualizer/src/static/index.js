@@ -14,12 +14,31 @@ function buildGrid() {
           <span class="open-link">↗</span>
         </header>
         ${controllerSVG(i)}
+        <div class="mini-status" id="mini-status-${i}"></div>
       </section>
     `;
     grid.appendChild(link);
   }
 }
 
+// Glitch indicator per tile: count of remaining glitches + comma-
+// joined active glitches with countdowns. Driven by the same proxy
+// state feed the admin page uses; repainted at ~4 Hz so countdowns
+// tick between server pushes.
+(function mountOverviewGlitches() {
+  const subs = subscribeProxyState((snap) => paint(snap, subs.serverNow()));
+  setInterval(() => {
+    const snap = subs.last();
+    if (snap) paint(snap, subs.serverNow());
+  }, 250);
+  function paint(snap, serverNow) {
+    if (!snap || !snap.glitches) return;
+    for (let i = 0; i < 4; i++) {
+      const el = document.getElementById(`mini-status-${i}`);
+      if (el) el.innerHTML = glitchStatusHtml(snap, serverNow, i);
+    }
+  }
+})();
 
 function heartbeatTick() {
   const now = performance.now();

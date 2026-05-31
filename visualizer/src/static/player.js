@@ -61,6 +61,7 @@ function buildPlayerView() {
       <span class="hb" id="hb-card">●</span>
     </header>
     ${controllerSVG(SLOT)}
+    <div class="mini-status" id="status-pills"></div>
   `;
 }
 
@@ -573,6 +574,7 @@ function connect() {
 
 buildPlayerView();
 applyAutoscroll();
+mountStatusStrip("status-pills", SLOT);
 document.getElementById("reset-btn").addEventListener("click", resetStats);
 
 // Sync .log-panel height to .player-col so the two columns line up on the

@@ -1,0 +1,91 @@
+body {
+  min-height: 100vh;
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+}
+.admin-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 1500px;
+  width: 100%;
+  margin: 0 auto 10px auto;
+  flex-shrink: 0;
+}
+.admin-bar h1 {
+  margin: 0;
+  font: 600 13px ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+.admin-bar .spacer { flex: 1; }
+.admin-bar .reset-btn {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--card-line);
+  border-radius: 6px;
+  padding: 6px 14px;
+  font: 600 11px ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 120ms, border-color 120ms;
+}
+.admin-bar .reset-btn:hover { color: #d4924a; border-color: #d4924a; }
+.admin-bar .reset-count {
+  width: 48px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--card-line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font: 600 12px ui-monospace, monospace;
+  text-align: center;
+}
+.admin-bar .reset-count-label {
+  font: 600 10px ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.admin-grid {
+  height: clamp(440px, calc(100vh - 200px), 720px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 14px;
+  max-width: 1500px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.card-link {
+  text-decoration: none;
+  color: inherit;
+  display: flex;
+  min-height: 0;
+}
+.card-link .card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px 14px 8px;
+}
+.card-link:hover .card { border-color: var(--accent); }
+.card-link:hover .open-link { color: var(--accent); }
+.card-link .card svg.pad {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+}
+.open-link {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 14px;
+  transition: color 80ms;
+}
