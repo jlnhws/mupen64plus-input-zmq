@@ -257,13 +257,14 @@ CLI override: `mupen64plus --set Input-ZMQ[mode]=connect ...`.
 Env vars:
 
 ```
-VIS_HOST=0.0.0.0   VIS_PORT=8080
-VIS_CAPTURE        ipc://... or tcp://...
-VIS_ADMIN_CTRL     ipc://... or tcp://...
-VIS_ADMIN_STATE    ipc://... or tcp://...
-VIS_ADMIN_IN_BASE  ipc://... (one socket per slot, `-N.sock` appended)
-ADMIN_USER         default: admin
-ADMIN_PASS         default: admin
+MUPEN64_INPUT_ZMQ_HOST           default: 0.0.0.0
+MUPEN64_INPUT_ZMQ_PORT           default: 8080
+MUPEN64_INPUT_ZMQ_CAPTURE        ipc://... or tcp://...
+MUPEN64_INPUT_ZMQ_ADMIN_CTRL     ipc://... or tcp://...
+MUPEN64_INPUT_ZMQ_ADMIN_STATE    ipc://... or tcp://...
+MUPEN64_INPUT_ZMQ_ADMIN_IN_BASE  ipc://... (one socket per slot, `-N.sock` appended)
+MUPEN64_INPUT_ZMQ_ADMIN_USER     default: admin
+MUPEN64_INPUT_ZMQ_ADMIN_PASS     default: admin
 ```
 
 Admin keymap, when override is on:

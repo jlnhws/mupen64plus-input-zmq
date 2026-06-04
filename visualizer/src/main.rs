@@ -41,13 +41,13 @@ struct AppState {
 
 #[tokio::main]
 async fn main() {
-    // Defaults match the Python visualizer's argparse defaults.
-    let capture       = env_or("VIS_CAPTURE",       "ipc:///tmp/mupen64-input-capture.sock");
-    let admin_ctrl    = env_or("VIS_ADMIN_CTRL",    "ipc:///tmp/mupen64-admin-ctrl");
-    let admin_state   = env_or("VIS_ADMIN_STATE",   "ipc:///tmp/mupen64-admin-state");
-    let admin_in_base = env_or("VIS_ADMIN_IN_BASE", "ipc:///tmp/mupen64-admin-in");
-    let host          = env_or("VIS_HOST",          "0.0.0.0");
-    let port: u16     = env_or("VIS_PORT",          "8080").parse().expect("VIS_PORT");
+    let capture       = env_or("MUPEN64_INPUT_ZMQ_CAPTURE",       "ipc:///tmp/mupen64-input-capture.sock");
+    let admin_ctrl    = env_or("MUPEN64_INPUT_ZMQ_ADMIN_CTRL",    "ipc:///tmp/mupen64-admin-ctrl");
+    let admin_state   = env_or("MUPEN64_INPUT_ZMQ_ADMIN_STATE",   "ipc:///tmp/mupen64-admin-state");
+    let admin_in_base = env_or("MUPEN64_INPUT_ZMQ_ADMIN_IN_BASE", "ipc:///tmp/mupen64-admin-in");
+    let host          = env_or("MUPEN64_INPUT_ZMQ_HOST",          "0.0.0.0");
+    let port: u16     = env_or("MUPEN64_INPUT_ZMQ_PORT",          "8080")
+        .parse().expect("MUPEN64_INPUT_ZMQ_PORT");
 
     let io = Arc::new(proxy_io::spawn(
         capture, admin_ctrl, admin_state, admin_in_base,
@@ -56,8 +56,8 @@ async fn main() {
     let state = Arc::new(AppState {
         io: io.clone(),
         cfg: AppCfg {
-            admin_user: env_or("ADMIN_USER", "admin"),
-            admin_pass: env_or("ADMIN_PASS", "admin"),
+            admin_user: env_or("MUPEN64_INPUT_ZMQ_ADMIN_USER", "admin"),
+            admin_pass: env_or("MUPEN64_INPUT_ZMQ_ADMIN_PASS", "admin"),
         },
     });
 
