@@ -532,12 +532,29 @@ fn reset_all(count: u32) {
 // ----------------------------------------------------------------------------
 
 struct Args {
-    front_base:     String,
+    fronts:         Fronts,
     back_base:      String,
     admin_in_base:  String,
     admin_ctrl:     String,
     admin_state:    String,
     capture:        Option<String>,
+}
+
+/// Client-facing endpoints. Either a common base with per-slot suffix
+/// derivation, or an explicit endpoint per slot (`--front N=EP`, one
+/// for each of the four slots — makes the port layout unguessable).
+enum Fronts {
+    Base(String),
+    Explicit([String; NUM_SLOTS]),
+}
+
+impl Fronts {
+    fn endpoint(&self, slot: usize) -> String {
+        match self {
+            Fronts::Base(base)         => endpoint_from_base(base, slot),
+            Fronts::Explicit(per_slot) => per_slot[slot].clone(),
+        }
+    }
 }
 
 fn print_help() {
@@ -549,6 +566,9 @@ fn print_help() {
     eprintln!("Options:");
     eprintln!("  --front-base BASE     client-facing endpoint base (default {DEFAULT_FRONT_BASE})");
     eprintln!("                         suffixed -0..-3.sock for ipc:// or :PORT+slot for tcp://");
+    eprintln!("  --front N=EP          explicit endpoint for slot N (0..3), repeatable.");
+    eprintln!("                         All 4 slots must be given. Mutually exclusive with");
+    eprintln!("                         --front-base. Makes per-player ports unguessable.");
     eprintln!("  --back-base  BASE     plugin-facing endpoint base (default {DEFAULT_BACK_BASE})");
     eprintln!("  --admin-in-base BASE  per-slot admin input endpoint base, IPC ONLY");
     eprintln!("                         (default {DEFAULT_ADMIN_IN_BASE})");
@@ -561,40 +581,74 @@ fn print_help() {
 }
 
 fn parse_args() -> Result<Args, String> {
-    let mut a = Args {
-        front_base:    DEFAULT_FRONT_BASE.to_string(),
-        back_base:     DEFAULT_BACK_BASE.to_string(),
-        admin_in_base: DEFAULT_ADMIN_IN_BASE.to_string(),
-        admin_ctrl:    DEFAULT_ADMIN_CTRL.to_string(),
-        admin_state:   DEFAULT_ADMIN_STATE.to_string(),
-        capture:       None,
-    };
+    let mut front_base: Option<String>                    = None;
+    let mut front_slot: [Option<String>; NUM_SLOTS]       = [const { None }; NUM_SLOTS];
+    let mut back_base       = DEFAULT_BACK_BASE.to_string();
+    let mut admin_in_base   = DEFAULT_ADMIN_IN_BASE.to_string();
+    let mut admin_ctrl      = DEFAULT_ADMIN_CTRL.to_string();
+    let mut admin_state     = DEFAULT_ADMIN_STATE.to_string();
+    let mut capture: Option<String> = None;
+
     let mut it = env::args().skip(1);
     while let Some(opt) = it.next() {
         match opt.as_str() {
-            "--front-base"    => a.front_base    = it.next().ok_or("missing --front-base value")?,
-            "--back-base"     => a.back_base     = it.next().ok_or("missing --back-base value")?,
-            "--admin-in-base" => a.admin_in_base = it.next().ok_or("missing --admin-in-base value")?,
-            "--admin-ctrl"    => a.admin_ctrl    = it.next().ok_or("missing --admin-ctrl value")?,
-            "--admin-state"   => a.admin_state   = it.next().ok_or("missing --admin-state value")?,
-            "--capture"       => a.capture       = Some(it.next().ok_or("missing --capture value")?),
-            "-h" | "--help" => { print_help(); std::process::exit(0); }
+            "--front-base" => {
+                front_base = Some(it.next().ok_or("missing --front-base value")?);
+            }
+            "--front" => {
+                let raw = it.next().ok_or("missing --front value (expected N=EP)")?;
+                let (n, ep) = raw.split_once('=')
+                    .ok_or_else(|| format!("--front expects N=EP, got '{raw}'"))?;
+                let slot: usize = n.parse()
+                    .map_err(|_| format!("--front slot must be 0..{}, got '{n}'", NUM_SLOTS - 1))?;
+                if slot >= NUM_SLOTS {
+                    return Err(format!("--front slot must be 0..{}, got {slot}", NUM_SLOTS - 1));
+                }
+                if front_slot[slot].is_some() {
+                    return Err(format!("--front slot {slot} specified more than once"));
+                }
+                front_slot[slot] = Some(ep.to_string());
+            }
+            "--back-base"     => back_base     = it.next().ok_or("missing --back-base value")?,
+            "--admin-in-base" => admin_in_base = it.next().ok_or("missing --admin-in-base value")?,
+            "--admin-ctrl"    => admin_ctrl    = it.next().ok_or("missing --admin-ctrl value")?,
+            "--admin-state"   => admin_state   = it.next().ok_or("missing --admin-state value")?,
+            "--capture"       => capture       = Some(it.next().ok_or("missing --capture value")?),
+            "-h" | "--help"   => { print_help(); std::process::exit(0); }
             other => return Err(format!("unknown arg: {other}")),
         }
     }
-    if !a.admin_in_base.starts_with("ipc://") {
+
+    let any_slot = front_slot.iter().any(Option::is_some);
+    let fronts = match (front_base, any_slot) {
+        (Some(_), true) => return Err(
+            "--front-base and --front are mutually exclusive".into()),
+        (None, true) => {
+            let mut out: [String; NUM_SLOTS] = Default::default();
+            for slot in 0..NUM_SLOTS {
+                out[slot] = front_slot[slot].clone()
+                    .ok_or_else(|| format!("--front slot {slot} not specified \
+                        (all {NUM_SLOTS} slots must be given when using --front)"))?;
+            }
+            Fronts::Explicit(out)
+        }
+        (Some(base), false) => Fronts::Base(base),
+        (None, false)       => Fronts::Base(DEFAULT_FRONT_BASE.to_string()),
+    };
+
+    if !admin_in_base.starts_with("ipc://") {
         return Err("--admin-in-base must be ipc:// (admin override is local-only)".into());
     }
-    if !a.admin_ctrl.starts_with("ipc://") {
+    if !admin_ctrl.starts_with("ipc://") {
         return Err("--admin-ctrl must be ipc:// (admin control is local-only)".into());
     }
-    if !a.admin_state.starts_with("ipc://") {
+    if !admin_state.starts_with("ipc://") {
         return Err("--admin-state must be ipc:// (admin state is local-only)".into());
     }
-    Ok(a)
+    Ok(Args { fronts, back_base, admin_in_base, admin_ctrl, admin_state, capture })
 }
 
-fn endpoint_for(base: &str, slot: usize) -> String {
+fn endpoint_from_base(base: &str, slot: usize) -> String {
     if base.starts_with("ipc://") {
         format!("{base}-{slot}.sock")
     } else if base.starts_with("tcp://") {
@@ -634,8 +688,8 @@ fn main() -> ExitCode {
     let mut fronts: Vec<zmq::Socket> = Vec::with_capacity(NUM_SLOTS);
     let mut backs:  Vec<zmq::Socket> = Vec::with_capacity(NUM_SLOTS);
     for slot in 0..NUM_SLOTS {
-        let f_ep = endpoint_for(&args.front_base, slot);
-        let b_ep = endpoint_for(&args.back_base,  slot);
+        let f_ep = args.fronts.endpoint(slot);
+        let b_ep = endpoint_from_base(&args.back_base, slot);
         cleanup_ipc(&f_ep);
         cleanup_ipc(&b_ep);
 
@@ -660,7 +714,7 @@ fn main() -> ExitCode {
 
     let mut admin_ins: Vec<zmq::Socket> = Vec::with_capacity(NUM_SLOTS);
     for slot in 0..NUM_SLOTS {
-        let ep = endpoint_for(&args.admin_in_base, slot);
+        let ep = endpoint_from_base(&args.admin_in_base, slot);
         cleanup_ipc(&ep);
         let s = ctx.socket(zmq::SUB).expect("admin-in SUB");
         s.set_subscribe(b"").expect("admin-in subscribe");

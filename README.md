@@ -205,6 +205,20 @@ mupen64plus --set Input-ZMQ[mode]=connect \
 Clients publish events via a PUB socket to `tcp://host:5550..5553`,
 one port per slot.
 
+`--front-base` derives contiguous ports (`:PORT + slot`), so knowing
+P1 also tells a client where P2..P4 live. To make each slot's port
+unguessable, replace `--front-base` with four `--front N=EP` flags —
+one per slot, mutually exclusive with `--front-base`:
+
+```sh
+./target/release/mupen64-input-zmq-proxy \
+    --front 0=tcp://0.0.0.0:6461 \
+    --front 1=tcp://0.0.0.0:41982 \
+    --front 2=tcp://0.0.0.0:9017 \
+    --front 3=tcp://0.0.0.0:55403 \
+    --capture ipc:///tmp/mupen64-input-capture.sock
+```
+
 ## Bind vs connect mode
 
 The plugin's per-controller SUB sockets can either bind the configured
