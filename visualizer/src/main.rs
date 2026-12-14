@@ -76,12 +76,13 @@ async fn main() {
         .route("/admin/clear_glitch",     get(ctrl_glitch_action))
         .route("/admin/set_glitches",     get(ctrl_set_glitches))
         .route("/admin/admin_glitched",   get(ctrl_admin_glitched))
-        .with_state(state);
+        .with_state(state.clone());
 
     let addr: SocketAddr = format!("{host}:{port}").parse().expect("addr");
     eprintln!("[visualizer] http://{addr}");
-    eprintln!("[visualizer] admin auth: user={} (set ADMIN_USER/ADMIN_PASS env to override)",
-              io.mirror.read().map(|_| "admin").unwrap_or("admin"));
+    eprintln!("[visualizer] admin auth: user={} \
+               (override via MUPEN64_INPUT_ZMQ_ADMIN_USER / _ADMIN_PASS)",
+              state.cfg.admin_user);
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");
     axum::serve(listener, app).await.expect("serve");
 }
@@ -433,9 +434,9 @@ fn text(code: StatusCode, body: &'static str) -> Response {
 fn bad_args() -> Response { text(StatusCode::BAD_REQUEST, "bad args\n") }
 
 // ---------------------------------------------------------------------
-// HTTP basic auth — matches the Python visualizer's behaviour:
-// constant-time compare against ADMIN_USER / ADMIN_PASS, prompts via
-// WWW-Authenticate on miss.
+// HTTP basic auth — constant-time compare against the configured
+// admin_user / admin_pass (from MUPEN64_INPUT_ZMQ_ADMIN_USER / _PASS,
+// default admin:admin); prompts via WWW-Authenticate on miss.
 // ---------------------------------------------------------------------
 
 fn require_auth(headers: &HeaderMap, cfg: &AppCfg) -> Result<(), Response> {
