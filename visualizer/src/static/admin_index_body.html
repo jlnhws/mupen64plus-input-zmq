@@ -3,6 +3,7 @@
   <a href="/" class="back-link">← overview</a>
   <h1>Admin</h1>
   <span class="spacer"></span>
+  <a class="nav-link" href="/admin/ports" title="Plug players into emulator ports">ports →</a>
   <label class="reset-count-label" for="reset-count">glitches</label>
   <input class="reset-count" id="reset-count" type="number"
          min="0" max="99" value="1"
@@ -12,4 +13,19 @@
   <button class="theme-toggle" id="theme-toggle"
           title="Toggle light/dark mode" aria-label="Toggle light/dark mode">☾</button>
 </header>
+<div class="hotkey-hint">
+  <span><b>1</b>–<b>4</b> or click a tile: control that player</span>
+  <span><b>Esc</b> release it</span>
+  <span><b>Shift+Esc</b> release all</span>
+</div>
+<div class="hotkey-hint keymap-hint">
+  <span><b>WASD</b> = stick</span>
+  <span><b>Shift+WASD</b> = D-pad</span>
+  <span><b>IJKL</b> = C buttons</span>
+  <span><b>N</b> = A</span>
+  <span><b>H</b> = B</span>
+  <span><b>Z</b> = Z</span>
+  <span><b>[</b> / <b>]</b> = L / R</span>
+  <span><b>Enter</b> = Start</span>
+</div>
 <div class="admin-grid" id="grid"></div>

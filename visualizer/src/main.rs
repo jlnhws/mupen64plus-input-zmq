@@ -1,16 +1,18 @@
 //! mupen64-input-zmq-visualizer — HTTP + WebSocket server that
 //! subscribes to the proxy's capture and admin-state ports and renders
 //! four live controllers in a browser plus an admin UI for keyboard
-//! override and glitch control.
+//! override, glitch control and plugging players into emulator ports.
 //!
-//! This file is the entry point; sibling modules cover the four ZMQ
-//! pipelines, HTTP routing, WebSocket fan-out, and auth.
+//! This file holds HTTP routing, WebSocket fan-out, the admin override
+//! socket and auth; `proxy_io` runs the ZMQ pipelines and `templates`
+//! assembles the pages.
 
 mod proxy_io;
 mod templates;
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use axum::{
     extract::{
@@ -27,7 +29,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use proxy_io::ProxyIo;
+use proxy_io::{ProxyIo, NUM_SLOTS};
 
 struct AppCfg {
     admin_user: String,
@@ -37,6 +39,11 @@ struct AppCfg {
 struct AppState {
     io: Arc<ProxyIo>,
     cfg: AppCfg,
+    /// Which admin WebSocket connection holds each player's override
+    /// (0 = nobody). The newest claim wins; the previous holder notices
+    /// on its next tick and tells its tab.
+    owners: Mutex<[u64; NUM_SLOTS]>,
+    next_conn: AtomicU64,
 }
 
 #[tokio::main]
@@ -59,6 +66,8 @@ async fn main() {
             admin_user: env_or("MUPEN64_INPUT_ZMQ_ADMIN_USER", "admin"),
             admin_pass: env_or("MUPEN64_INPUT_ZMQ_ADMIN_PASS", "admin"),
         },
+        owners: Mutex::new([0; NUM_SLOTS]),
+        next_conn: AtomicU64::new(1),
     });
 
     let app = Router::new()
@@ -67,10 +76,12 @@ async fn main() {
         .route("/p/:n",                  get(serve_player))
         .route("/ws/p/:n",               get(ws_player))
         .route("/ws/state",               get(ws_state))
-        .route("/ws/admin/p/:n",         get(ws_admin))
+        .route("/ws/admin",               get(ws_admin))
         .route("/admin",                  get(serve_admin_index))
         .route("/admin/",                 get(serve_admin_index))
         .route("/admin/p/:n",            get(serve_admin_player))
+        .route("/admin/ports",            get(serve_admin_ports))
+        .route("/admin/set_route",        get(ctrl_set_route))
         .route("/admin/reset",            get(ctrl_reset))
         .route("/admin/trigger_glitch",   get(ctrl_glitch_action))
         .route("/admin/clear_glitch",     get(ctrl_glitch_action))
@@ -128,15 +139,12 @@ async fn ws_state(
 }
 
 async fn ws_admin(
-    Path(n): Path<u8>,
     headers: HeaderMap,
     State(s): State<Arc<AppState>>,
     ws: WebSocketUpgrade,
 ) -> Response {
     if let Err(r) = require_auth(&headers, &s.cfg) { return r; }
-    let slot = match n { 1..=4 => (n - 1) as usize, _ => return bad_args() };
-    let io = s.io.clone();
-    ws.on_upgrade(move |socket| admin_override_ws(socket, io, slot))
+    ws.on_upgrade(move |socket| admin_ws(socket, s))
 }
 
 // ---------------------------------------------------------------------
@@ -212,10 +220,19 @@ async fn state_fanout(socket: WebSocket, io: Arc<ProxyIo>) {
 }
 
 // ---------------------------------------------------------------------
-// WebSocket: admin override — bidirectional. Client sends {type:
-// "override"|"input"}; when override is on we 120 Hz-tick the latest
-// input out via admin-in-N PUB. Disconnect always restores
-// USE_ADMIN=0 so a closed tab doesn't leave a slot stuck.
+// WebSocket: admin override, one per tab, covering every player.
+//
+// Client -> server:
+//   {"type":"override","player":P,"on":bool}   claim / release player P
+//   {"type":"focus","player":P|null}           which player gets the keyboard
+//   {"type":"input","buttons":[..],"stick":[x,y]}
+// Server -> client:
+//   {"type":"lost","player":P}                 another tab took P over
+//
+// A 120 Hz ticker sends the latest input to the focused player and a
+// neutral frame to every other player this tab holds, so they stay
+// still. Disconnect releases everything this tab still holds, so a
+// closed tab never leaves a player stuck.
 // ---------------------------------------------------------------------
 
 const BUTTON_BITS: &[(&str, u32)] = &[
@@ -225,101 +242,137 @@ const BUTTON_BITS: &[(&str, u32)] = &[
     ("r", 12),      ("l", 13),
 ];
 
-#[derive(Clone)]
-struct LatestInput {
-    buttons: Vec<String>,
-    stick_x: i32,
-    stick_y: i32,
-}
-impl Default for LatestInput {
-    fn default() -> Self { Self { buttons: Vec::new(), stick_x: 0, stick_y: 0 } }
-}
-
-fn pack_buttons(input: &LatestInput) -> u32 {
+/// Pack an `{"type":"input"}` message into a BUTTONS u32.
+fn pack_input(v: &Value) -> u32 {
     let mut bits = 0u32;
-    for n in &input.buttons {
-        for (name, bit) in BUTTON_BITS {
-            if n == name { bits |= 1 << bit; }
+    for name in v.get("buttons").and_then(Value::as_array).into_iter().flatten() {
+        let Some(name) = name.as_str() else { continue };
+        if let Some((_, bit)) = BUTTON_BITS.iter().find(|(n, _)| *n == name) {
+            bits |= 1 << bit;
         }
     }
-    let x = (input.stick_x.clamp(-128, 127) as i8 as u8) as u32;
-    let y = (input.stick_y.clamp(-128, 127) as i8 as u8) as u32;
-    bits | (x << 16) | (y << 24)
+    let stk = v.get("stick").and_then(Value::as_array);
+    let axis = |i: usize| {
+        let raw = stk.and_then(|s| s.get(i)).and_then(Value::as_i64).unwrap_or(0);
+        (raw.clamp(-128, 127) as i8 as u8) as u32
+    };
+    bits | (axis(0) << 16) | (axis(1) << 24)
 }
 
-async fn admin_override_ws(socket: WebSocket, io: Arc<ProxyIo>, slot: usize) {
-    let (mut sink, mut stream) = socket.split();
-    let latest = std::sync::Arc::new(tokio::sync::RwLock::new(LatestInput::default()));
-    let mut ticker: Option<tokio::task::JoinHandle<()>> = None;
-    let mut override_on = false;
+#[derive(Default)]
+struct AdminConn {
+    overridden: [bool; NUM_SLOTS],
+    focus: Option<usize>,
+    latest: u32,
+}
 
-    let set_override = |io: Arc<ProxyIo>,
-                       on: bool,
-                       latest_ref: std::sync::Arc<tokio::sync::RwLock<LatestInput>>,
-                       ticker: &mut Option<tokio::task::JoinHandle<()>>,
-                       override_state: &mut bool| {
-        if on == *override_state { return; }
-        let cmd = format!("USE_ADMIN {slot} {}", if on { 1 } else { 0 });
-        let io_cmd = io.clone();
-        tokio::spawn(async move {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            let _ = io_cmd.ctrl_tx.send(proxy_io::CtrlCmd { cmd, reply_tx: tx }).await;
-            let _ = rx.await;
-        });
-        *override_state = on;
-        if on {
-            let io2 = io.clone();
-            let latest_ref2 = latest_ref;
-            *ticker = Some(tokio::spawn(async move {
-                let mut interval = tokio::time::interval(std::time::Duration::from_millis(8));
-                interval.tick().await;
-                loop {
-                    let packed = {
-                        let l = latest_ref2.read().await;
-                        pack_buttons(&l)
-                    };
-                    let bytes = packed.to_le_bytes().to_vec();
-                    if io2.admin_in_tx[slot].send(bytes).await.is_err() { break; }
-                    interval.tick().await;
-                }
-            }));
-        } else {
-            if let Some(t) = ticker.take() { t.abort(); }
-            // Neutral one-shot so the proxy's watchdog doesn't latch
-            // onto whatever was last pressed.
-            let io2 = io.clone();
-            tokio::spawn(async move {
-                let _ = io2.admin_in_tx[slot].send(0u32.to_le_bytes().to_vec()).await;
-            });
-        }
+fn player_arg(v: &Value) -> Option<usize> {
+    v.get("player").and_then(Value::as_u64)
+        .map(|p| p as usize)
+        .filter(|&p| p < NUM_SLOTS)
+}
+
+fn send_neutral(io: &ProxyIo, player: usize) {
+    let _ = io.admin_in_tx[player].try_send(0u32.to_le_bytes().to_vec());
+}
+
+/// Release `player` if this connection still owns it.
+async fn release_if_owner(s: &AppState, me: u64, player: usize) {
+    let owned = {
+        let mut owners = s.owners.lock().unwrap();
+        let owned = owners[player] == me;
+        if owned { owners[player] = 0; }
+        owned
     };
+    if owned {
+        queue(&s.io, format!("USE_ADMIN {player} 0")).await;
+        send_neutral(&s.io, player);
+    }
+}
+
+async fn admin_ws(socket: WebSocket, s: Arc<AppState>) {
+    let me = s.next_conn.fetch_add(1, Ordering::Relaxed);
+    let (mut sink, mut stream) = socket.split();
+    let conn = Arc::new(Mutex::new(AdminConn::default()));
+
+    let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<String>(16);
+    let writer = tokio::spawn(async move {
+        while let Some(m) = out_rx.recv().await {
+            if sink.send(Message::Text(m)).await.is_err() { break; }
+        }
+        let _ = sink.close().await;
+    });
+
+    let ticker = {
+        let (s, conn, out_tx) = (s.clone(), conn.clone(), out_tx.clone());
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_millis(8));
+            loop {
+                interval.tick().await;
+                let mut sends = Vec::new();
+                let mut lost = Vec::new();
+                {
+                    let mut c = conn.lock().unwrap();
+                    let owners = s.owners.lock().unwrap();
+                    for p in 0..NUM_SLOTS {
+                        if !c.overridden[p] { continue; }
+                        if owners[p] != me {
+                            c.overridden[p] = false;
+                            if c.focus == Some(p) { c.focus = None; }
+                            lost.push(p);
+                            continue;
+                        }
+                        sends.push((p, if c.focus == Some(p) { c.latest } else { 0 }));
+                    }
+                }
+                for (p, packed) in sends {
+                    let _ = s.io.admin_in_tx[p].try_send(packed.to_le_bytes().to_vec());
+                }
+                for p in lost {
+                    let _ = out_tx.send(json!({"type": "lost", "player": p}).to_string()).await;
+                }
+            }
+        })
+    };
+    drop(out_tx);
 
     while let Some(Ok(msg)) = stream.next().await {
         let Message::Text(t) = msg else { continue; };
         let Ok(v) = serde_json::from_str::<Value>(&t) else { continue; };
         match v.get("type").and_then(Value::as_str) {
             Some("override") => {
+                let Some(p) = player_arg(&v) else { continue };
                 let on = v.get("on").and_then(Value::as_bool).unwrap_or(false);
-                set_override(io.clone(), on, latest.clone(), &mut ticker, &mut override_on);
+                if on {
+                    s.owners.lock().unwrap()[p] = me;
+                    conn.lock().unwrap().overridden[p] = true;
+                    queue(&s.io, format!("USE_ADMIN {p} 1")).await;
+                } else {
+                    {
+                        let mut c = conn.lock().unwrap();
+                        c.overridden[p] = false;
+                        if c.focus == Some(p) { c.focus = None; }
+                    }
+                    release_if_owner(&s, me, p).await;
+                }
+            }
+            Some("focus") => {
+                conn.lock().unwrap().focus = player_arg(&v);
             }
             Some("input") => {
-                let mut l = latest.write().await;
-                l.buttons = v.get("buttons").and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-                    .unwrap_or_default();
-                let stk = v.get("stick").and_then(Value::as_array);
-                l.stick_x = stk.and_then(|s| s.first().and_then(Value::as_i64)).unwrap_or(0) as i32;
-                l.stick_y = stk.and_then(|s| s.get(1).and_then(Value::as_i64)).unwrap_or(0) as i32;
+                conn.lock().unwrap().latest = pack_input(&v);
             }
             _ => {}
         }
     }
 
-    // Disconnect cleanup.
-    if override_on {
-        set_override(io.clone(), false, latest.clone(), &mut ticker, &mut override_on);
+    // Disconnect cleanup: stop ticking, then release whatever we still hold.
+    ticker.abort();
+    let held = conn.lock().unwrap().overridden;
+    for (p, on) in held.into_iter().enumerate() {
+        if on { release_if_owner(&s, me, p).await; }
     }
-    let _ = sink.close().await;
+    writer.abort();
 }
 
 async fn serve_admin_index(headers: HeaderMap, State(s): State<Arc<AppState>>) -> Response {
@@ -336,6 +389,13 @@ async fn serve_admin_player(
 ) -> Response {
     match require_auth(&headers, &s.cfg) {
         Ok(()) => html(templates::admin_player_html()),
+        Err(r) => r,
+    }
+}
+
+async fn serve_admin_ports(headers: HeaderMap, State(s): State<Arc<AppState>>) -> Response {
+    match require_auth(&headers, &s.cfg) {
+        Ok(()) => html(templates::admin_ports_html()),
         Err(r) => r,
     }
 }
@@ -408,6 +468,33 @@ async fn ctrl_admin_glitched(
     let slot = match q.slot { Some(n) if (0..4).contains(&n) => n as usize, _ => return bad_args() };
     let on   = match q.on   { Some(n) if (0..=1).contains(&n) => n as u8,    _ => return bad_args() };
     queue(&s.io, format!("SET_ADMIN_GLITCHED {slot} {on}")).await;
+    text(StatusCode::OK, "queued\n")
+}
+
+#[derive(Deserialize)]
+struct SetRouteQ { route: Option<String> }
+
+/// `?route=2,0,-,1`: player N -> emulator port (0-based), `-` =
+/// unplugged. The proxy re-validates; this just keeps junk off the
+/// control socket.
+async fn ctrl_set_route(
+    headers: HeaderMap,
+    State(s): State<Arc<AppState>>,
+    Query(q): Query<SetRouteQ>,
+) -> Response {
+    if let Err(r) = require_auth(&headers, &s.cfg) { return r; }
+    let Some(raw) = q.route else { return bad_args() };
+    let tokens: Vec<&str> = raw.split(',').map(str::trim).collect();
+    if tokens.len() != NUM_SLOTS { return bad_args(); }
+    let mut taken = [false; NUM_SLOTS];
+    for t in &tokens {
+        if *t == "-" { continue; }
+        match t.parse::<usize>() {
+            Ok(port) if port < NUM_SLOTS && !taken[port] => taken[port] = true,
+            _ => return bad_args(),
+        }
+    }
+    queue(&s.io, format!("SET_ROUTE {}", tokens.join(" "))).await;
     text(StatusCode::OK, "queued\n")
 }
 

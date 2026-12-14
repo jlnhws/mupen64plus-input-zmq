@@ -58,6 +58,7 @@ function buildPlayerView() {
   card.innerHTML = `
     <header>
       <h2>PLAYER ${SLOT + 1}</h2>
+      ${portBadgeHtml(SLOT)}
       <span class="hb" id="hb-card">●</span>
     </header>
     ${controllerSVG(SLOT)}

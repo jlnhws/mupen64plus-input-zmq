@@ -6,9 +6,6 @@ const SLOT = SLOT_URL - 1;
 document.getElementById("title").textContent = `Admin · Player ${SLOT_URL}`;
 document.title = `Admin P${SLOT_URL} — mupen64plus-input-zmq`;
 
-// STICK_MAX is already declared in SHARED_JS — don't re-declare.
-const TICK_HZ = 120;
-
 // Build the controller card on the left exactly like the public
 // per-player page, then attach a live state stream.
 (function buildPlayerCard() {
@@ -18,6 +15,7 @@ const TICK_HZ = 120;
   card.innerHTML = `
     <header>
       <h2>PLAYER ${SLOT_URL}</h2>
+      ${portBadgeHtml(SLOT, "/admin/ports")}
       <span class="hb" id="hb-card">●</span>
       <span class="header-override">
         <span class="label">override</span>
@@ -32,76 +30,23 @@ const TICK_HZ = 120;
   `;
 })();
 
-const held = new Set();   // physical key codes (e.code)
-let shift = false;
-
-let overrideOn = false;
-let ws = null;
-let inputTimer = null;
-
 const overrideToggle = document.getElementById("override-toggle");
 const playerCard     = document.getElementById(`p${SLOT}`);
 const statePill      = document.getElementById("state-pill");
 const connState      = document.getElementById("connstate");
 
-// Single source of truth for the keymap, so the keydown filter and the
-// state builder can't drift.
-//   physical key code  →  N64 button name (or special "stick"/"shift" handling)
-const BTN_MAP = {
-  "KeyN":         "a",
-  "KeyH":         "b",
-  "KeyZ":         "z",
-  "Enter":        "start",
-  "BracketLeft":  "l",
-  "BracketRight": "r",
-  "KeyI":         "cup",
-  "KeyJ":         "cleft",
-  "KeyK":         "cdown",
-  "KeyL":         "cright",
-};
-const STICK_CODES = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
-const SHIFT_CODES = new Set(["ShiftLeft", "ShiftRight"]);
-
-function isOurCode(code) {
-  return BTN_MAP.hasOwnProperty(code) || STICK_CODES.has(code) || SHIFT_CODES.has(code);
-}
-
-function computeState() {
-  const buttons = [];
-  for (const [code, name] of Object.entries(BTN_MAP)) {
-    if (held.has(code)) buttons.push(name);
-  }
-  let sx = 0, sy = 0;
-  if (shift) {
-    if (held.has("KeyW")) buttons.push("dup");
-    if (held.has("KeyA")) buttons.push("dleft");
-    if (held.has("KeyS")) buttons.push("ddown");
-    if (held.has("KeyD")) buttons.push("dright");
-  } else {
-    if (held.has("KeyW")) sy = +STICK_MAX;
-    if (held.has("KeyS")) sy = -STICK_MAX;
-    if (held.has("KeyA")) sx = -STICK_MAX;
-    if (held.has("KeyD")) sx = +STICK_MAX;
-  }
-  return { buttons, stick: [sx, sy] };
-}
-
-document.addEventListener("keydown", (e) => {
-  if (SHIFT_CODES.has(e.code)) shift = true;
-  if (!isOurCode(e.code)) return;
-  if (overrideOn) e.preventDefault();
-  held.add(e.code);
-});
-
-document.addEventListener("keyup", (e) => {
-  if (SHIFT_CODES.has(e.code)) shift = false;
-  if (!isOurCode(e.code)) return;
-  if (overrideOn) e.preventDefault();
-  held.delete(e.code);
-});
-
-window.addEventListener("blur", () => {
-  held.clear(); shift = false;
+// Keymap, keyboard tracking and the /ws/admin client live in
+// admin_keys.js (shared with /admin). This page only ever controls its
+// own player, so turning override on also gives it the keyboard.
+const keyboard = createKeyboard(() => link.anyFocused());
+const link = createAdminLink(keyboard, {
+  onChange: () => setOverrideUi(link.held(SLOT)),
+  onConn: (ok) => {
+    connState.textContent = ok ? "connected" : "disconnected — reconnecting…";
+    connState.classList.toggle("ok", ok);
+    connState.classList.toggle("error", !ok);
+  },
+  onLost: () => { connState.textContent = "taken over by another tab"; },
 });
 
 function setOverrideUi(on) {
@@ -110,46 +55,10 @@ function setOverrideUi(on) {
   overrideToggle.checked = on;
 }
 
-function startTicker() {
-  if (inputTimer) return;
-  inputTimer = setInterval(() => {
-    if (!overrideOn || !ws || ws.readyState !== WebSocket.OPEN) return;
-    const st = computeState();
-    ws.send(JSON.stringify({ type: "input", buttons: st.buttons, stick: st.stick }));
-  }, Math.round(1000 / TICK_HZ));
-}
-function stopTicker() {
-  if (inputTimer) { clearInterval(inputTimer); inputTimer = null; }
-}
-
-function setOverride(on) {
-  overrideOn = on;
-  if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: "override", on }));
-  }
-  setOverrideUi(on);
-  if (on) startTicker(); else stopTicker();
-}
-overrideToggle.addEventListener("change", (e) => setOverride(e.target.checked));
-
-// Admin control WebSocket: tells the server about override toggles
-// and ships our keyboard state at 120 Hz when override is on.
-function connectAdmin() {
-  const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  ws = new WebSocket(`${proto}//${location.host}/ws/admin/p/${SLOT_URL}`);
-  ws.onopen = () => {
-    connState.textContent = "connected";
-    connState.classList.add("ok"); connState.classList.remove("error");
-  };
-  ws.onclose = () => {
-    connState.textContent = "disconnected — reconnecting…";
-    connState.classList.add("error"); connState.classList.remove("ok");
-    if (overrideOn) setOverrideUi(false);
-    setTimeout(connectAdmin, 1500);
-  };
-  ws.onerror = () => { connState.textContent = "ws error"; };
-}
-connectAdmin();
+overrideToggle.addEventListener("change", (e) => {
+  if (e.target.checked) link.focusPlayer(SLOT);
+  else link.setOverride(SLOT, false);
+});
 
 // --- Admin: glitch pool +/- and per-glitch status/trigger pills ------------
 // The proxy is the source of truth; we drive its admin-ctrl endpoint

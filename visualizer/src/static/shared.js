@@ -119,6 +119,7 @@ function subscribeProxyState(onSnap) {
       serverEpochMs = snap.now_ms || 0;
       localEpochMs  = performance.now();
       lastSnap      = snap;
+      paintPortBadges(snap);
       onSnap(snap);
     };
     ws.onclose = () => setTimeout(connect, 1500);
@@ -131,6 +132,43 @@ function subscribeProxyState(onSnap) {
     serverNow: () => serverEpochMs + (performance.now() - localEpochMs),
     last:      () => lastSnap,
   };
+}
+
+// --- Port routing -----------------------------------------------------------
+// snap.route[player] = emulator port (0-based) or null when unplugged.
+// Any element with data-port-badge="<player>" shows "PORT N" /
+// "UNPLUGGED" and flashes when it changes. subscribeProxyState paints
+// these on every snapshot, so pages only need to place the element.
+
+function portOf(snap, player) {
+  const r = snap && Array.isArray(snap.route) ? snap.route[player] : player;
+  return (typeof r === "number") ? r : null;
+}
+function portLabel(snap, player) {
+  const port = portOf(snap, player);
+  return port === null ? "UNPLUGGED" : `PORT ${port + 1}`;
+}
+function portBadgeHtml(player, href) {
+  const tag = href ? "a" : "span";
+  const attr = href ? ` href="${href}" title="Change port assignments"` : "";
+  return `<${tag} class="port-badge" data-port-badge="${player}"${attr}></${tag}>`;
+}
+const _lastPortLabel = {};
+function paintPortBadges(snap) {
+  for (const el of document.querySelectorAll("[data-port-badge]")) {
+    const p = parseInt(el.dataset.portBadge, 10);
+    const label = portLabel(snap, p);
+    if (el.textContent === label) continue;
+    const changed = _lastPortLabel[p] !== undefined && _lastPortLabel[p] !== label;
+    el.textContent = label;
+    el.classList.toggle("unplugged", portOf(snap, p) === null);
+    if (changed) {
+      el.classList.remove("flash");
+      void el.offsetWidth;   // restart the animation
+      el.classList.add("flash");
+    }
+  }
+  for (let p = 0; p < 4; p++) _lastPortLabel[p] = portLabel(snap, p);
 }
 
 // Pretty seconds-with-1-decimal countdown for a deadline.

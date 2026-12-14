@@ -10,6 +10,7 @@ function buildGrid() {
       <section class="card idle" id="p${i}">
         <header>
           <h2>PLAYER ${i + 1}</h2>
+          ${portBadgeHtml(i)}
           <span class="hb" id="hb${i}">●</span>
           <span class="open-link">↗</span>
         </header>

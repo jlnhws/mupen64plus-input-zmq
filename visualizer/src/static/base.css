@@ -25,6 +25,11 @@
   --accent:     #5fc4e0;
   --chart-x:    #5fc4e0;
   --chart-y:    #f5d23b;
+  /* One colour per player, used for cables/plugs on /admin/ports. */
+  --team-0:     #e5484d;
+  --team-1:     #30a46c;
+  --team-2:     #3e7bfa;
+  --team-3:     #f5a524;
 }
 :root[data-theme="light"] {
   --bg:        #ebebed;
@@ -270,4 +275,27 @@ body.disconnected .conn-banner { display: block; }
 /* Phone-sized viewports: trim chrome and let toolbars wrap. */
 @media (max-width: 640px) {
   body { padding: 10px; }
+}
+
+/* "PORT 3" / "UNPLUGGED" chip next to a player's name. Painted by
+   paintPortBadges() in shared.js. */
+.port-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--card-line);
+  background: var(--surface);
+  color: var(--text);
+  font: 600 10px ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0.08em;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.port-badge:empty { display: none; }
+.port-badge.unplugged { color: #d4924a; border-color: color-mix(in srgb, #d4924a 50%, var(--card-line)); }
+a.port-badge:hover { border-color: var(--accent); color: var(--accent); }
+.port-badge.flash { animation: port-flash 1.6s ease-out; }
+@keyframes port-flash {
+  0%, 30% { background: var(--accent); color: #0a0a0a; border-color: var(--accent); }
+  100%    { background: var(--surface); }
 }

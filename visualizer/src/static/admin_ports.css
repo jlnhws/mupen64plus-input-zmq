@@ -1,0 +1,183 @@
+:root {
+  /* The console stays charcoal in both themes, like the real thing. */
+  --console-body:  #2f2f34;
+  --console-top:   #3a3a40;
+  --console-front: #26262a;
+  --console-edge:  #1a1a1d;
+  --console-slot:  #111113;
+  --socket:        #0c0c0e;
+  --socket-ring:   #4a4a52;
+  --console-text:  #9a9aa2;
+  --plug-tip:      #b9bcc4;
+}
+
+body {
+  min-height: 100vh;
+  padding: 14px 16px 16px;
+}
+.ports-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 1300px;
+  margin: 0 auto 10px auto;
+  flex-wrap: wrap;
+}
+.ports-bar h1 {
+  margin: 0;
+  font: 600 13px ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.ports-bar .spacer { flex: 1; }
+.ports-bar .theme-toggle { margin-left: 0; }
+.bar-btn {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--card-line);
+  border-radius: 6px;
+  padding: 6px 14px;
+  font: 600 11px ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.bar-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+.ports-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 20px;
+  max-width: 1300px;
+  margin: 0 auto;
+  align-items: start;
+}
+@media (max-width: 900px) { .ports-main { grid-template-columns: 1fr; } }
+
+.stage {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: var(--card);
+  border: 1px solid var(--card-line);
+  border-radius: 12px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Console */
+.c-body  { fill: var(--console-body); stroke: var(--console-edge); stroke-width: 2; }
+.c-top   { fill: var(--console-top);  stroke: var(--console-edge); stroke-width: 2; }
+.c-front { fill: var(--console-front); }
+.c-slot  { fill: var(--console-slot); }
+.c-btn   { fill: var(--console-front); stroke: var(--console-edge); stroke-width: 1.5; }
+.c-text  {
+  fill: var(--console-text);
+  font: 700 13px ui-monospace, "SF Mono", Menlo, monospace;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+/* Sockets */
+.socket { cursor: pointer; }
+.socket .hole {
+  fill: var(--socket);
+  stroke: var(--socket-ring);
+  stroke-width: 2;
+  transition: stroke 100ms, stroke-width 100ms;
+}
+.socket.hover .hole { stroke: var(--accent); stroke-width: 4; }
+body.has-selection .socket:hover .hole { stroke: var(--accent); stroke-width: 4; }
+
+/* Cables and plugs. Colour comes from --team-N via style="--team: …". */
+.cable {
+  fill: none;
+  stroke: var(--team);
+  stroke-width: 9;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.cable-shadow {
+  fill: none;
+  stroke: rgba(0, 0, 0, 0.25);
+  stroke-width: 13;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.pending .cable { stroke-dasharray: 14 10; }
+
+.plug { cursor: grab; outline: none; }
+.plug.dragging { cursor: grabbing; }
+.plug .tip  { fill: var(--plug-tip); stroke: rgba(0,0,0,0.35); stroke-width: 1; }
+.plug .body { fill: var(--team); stroke: rgba(0,0,0,0.35); stroke-width: 1.5; }
+.plug .grip { stroke: rgba(0,0,0,0.25); stroke-width: 2; }
+.plug .label {
+  fill: #fff;
+  font: 800 15px ui-monospace, "SF Mono", Menlo, monospace;
+  text-anchor: middle;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: rgba(0,0,0,0.35);
+  stroke-width: 2;
+}
+.plug .led { fill: #3a3a3a; stroke: rgba(0,0,0,0.4); stroke-width: 1; }
+.plug.live .led { fill: #6dfc8b; }
+/* Focused: solid accent outline. Picked up: lifted (see LIFT in the
+   JS), dashed outline and a drop shadow, so the two never look alike. */
+.plug:focus-visible .body { stroke: var(--accent); stroke-width: 4; }
+.plug.selected .body {
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-dasharray: 8 5;
+  filter: drop-shadow(0 8px 6px rgba(0, 0, 0, 0.45));
+}
+.plug { transition: transform 120ms ease-out; }
+.plug.dragging { transition: none; }
+.plug.unplugged .body { filter: saturate(0.75); }
+
+/* Side panel */
+.ports-side { display: flex; flex-direction: column; gap: 12px; }
+.route-list {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--card-line);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.route-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 600 12px ui-monospace, "SF Mono", Menlo, monospace;
+}
+.route-list .swatch {
+  width: 12px; height: 12px;
+  border-radius: 3px;
+  background: var(--team);
+  flex-shrink: 0;
+}
+.route-list .live-dot { color: #555; font-size: 9px; }
+.route-list .live-dot.live { color: #58c46e; }
+.route-list .arrow { color: var(--muted); }
+.route-list .port-badge { margin-left: auto; }
+.ports-help {
+  margin: 0;
+  font: 11.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--text-dim);
+}
+.ports-help b { color: var(--text); }
+.pickup-hint {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--text);
+}
+.pickup-hint b { color: var(--accent); }
+.pickup-hint[hidden] { display: none; }

@@ -1,0 +1,29 @@
+<div class="conn-banner">disconnected — refresh after the visualizer is reachable</div>
+<header class="ports-bar">
+  <a href="/admin" class="back-link">← admin</a>
+  <h1>Ports</h1>
+  <span class="spacer"></span>
+  <button class="bar-btn" id="unplug-all" title="Unplug every player">unplug all</button>
+  <button class="bar-btn" id="reset-route" title="Player 1 → port 1, player 2 → port 2, …">↺ default</button>
+  <button class="theme-toggle" id="theme-toggle"
+          title="Toggle light/dark mode" aria-label="Toggle light/dark mode">☾</button>
+</header>
+
+<main class="ports-main">
+  <svg id="stage" class="stage" viewBox="0 0 900 600" xmlns="http://www.w3.org/2000/svg"
+       role="application" aria-label="Drag a player's plug into an emulator port"></svg>
+
+  <aside class="ports-side">
+    <ul class="route-list" id="route-list"></ul>
+    <p class="pickup-hint" id="pickup-hint" hidden></p>
+    <p class="ports-help">
+      Drag a plug into a port. Dropping onto a taken port unplugs whoever
+      was there. Drag a plug away from the console to unplug it.
+    </p>
+    <p class="ports-help">
+      Keyboard: <b>Tab</b> to a plug, then <b>1</b>–<b>4</b> to plug it
+      in or <b>Backspace</b> to unplug. Or click a plug, then click a
+      port.
+    </p>
+  </aside>
+</main>

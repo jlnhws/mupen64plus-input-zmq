@@ -1,27 +1,87 @@
-// Same live-state rendering as the public overview, but each tile is
-// a link to /admin/p/N instead of /p/N.
+// Admin overview: live state for all four players plus keyboard
+// override. Overrides are explicit per-player toggles (several can be
+// on at once); focus only picks which held player the keyboard controls.
+// Held-but-unfocused players get neutral input, so they stand still.
 const lastSeen = [0, 0, 0, 0];
 
 function buildGrid() {
   const grid = document.getElementById("grid");
   for (let i = 0; i < 4; i++) {
-    const link = document.createElement("a");
-    link.className = "card-link";
-    link.href = `/admin/p/${i + 1}`;
-    link.innerHTML = `
-      <section class="card idle" id="p${i}">
-        <header>
-          <h2>PLAYER ${i + 1}</h2>
-          <span class="hb" id="hb${i}">●</span>
-          <span class="open-link">override →</span>
-        </header>
-        ${controllerSVG(i)}
-        <div class="mini-status" id="mini-status-${i}"></div>
-      </section>
+    const card = document.createElement("section");
+    card.className = "card admin-tile idle";
+    card.id = `p${i}`;
+    card.dataset.player = String(i);
+    card.innerHTML = `
+      <header>
+        <span class="hotkey" title="Press ${i + 1} to control this player">${i + 1}</span>
+        <h2>PLAYER ${i + 1}</h2>
+        ${portBadgeHtml(i, "/admin/ports")}
+        <span class="hb" id="hb${i}">●</span>
+        <span class="tile-state" id="tile-state-${i}"></span>
+        <span class="tile-right">
+          <span class="filter-toggle" title="Override this player">
+            <input type="checkbox" id="override-${i}" aria-label="Override player ${i + 1}">
+            <span class="filter-toggle-slider"></span>
+          </span>
+          <a class="open-link" href="/admin/p/${i + 1}" title="Glitch controls for player ${i + 1}">↗</a>
+        </span>
+      </header>
+      ${controllerSVG(i)}
+      <div class="mini-status" id="mini-status-${i}"></div>
     `;
-    grid.appendChild(link);
+    grid.appendChild(card);
   }
 }
+buildGrid();
+
+// --- Override + focus -------------------------------------------------------
+
+// When another tab takes a player over, its tile flips to
+// "OVERRIDDEN ELSEWHERE" on the next state snapshot.
+const keyboard = createKeyboard(() => link.anyFocused());
+const link = createAdminLink(keyboard, { onChange: paintOverride });
+
+function paintOverride() {
+  const snap = proxyState.last();
+  const elsewhere = (snap && snap.use_admin) || [];
+  for (let i = 0; i < 4; i++) {
+    const held = link.held(i);
+    const focused = link.focus() === i;
+    const other = !held && !!elsewhere[i];
+    const card = document.getElementById(`p${i}`);
+    card.classList.toggle("on", held);
+    card.classList.toggle("focused", focused);
+    card.classList.toggle("elsewhere", other);
+    document.getElementById(`override-${i}`).checked = held;
+    document.getElementById(`tile-state-${i}`).textContent =
+      focused ? "KEYBOARD" : held ? "HELD" : other ? "OVERRIDDEN ELSEWHERE" : "";
+  }
+}
+
+document.getElementById("grid").addEventListener("click", (e) => {
+  if (e.target.closest("a, .filter-toggle")) return;
+  const card = e.target.closest(".admin-tile");
+  if (card) link.focusPlayer(parseInt(card.dataset.player, 10));
+});
+for (let i = 0; i < 4; i++) {
+  document.getElementById(`override-${i}`).addEventListener("change", (e) =>
+    link.setOverride(i, e.target.checked));
+}
+
+document.addEventListener("keydown", (e) => {
+  if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+  const m = /^Digit([1-4])$/.exec(e.code);
+  if (m && !e.shiftKey) {
+    e.preventDefault();
+    link.focusPlayer(parseInt(m[1], 10) - 1);
+  } else if (e.code === "Escape") {
+    e.preventDefault();
+    if (e.shiftKey) link.releaseAll();
+    else if (link.focus() !== null) link.setOverride(link.focus(), false);
+  }
+});
+
+// --- Live controller state ---------------------------------------------------
 
 function heartbeatTick() {
   const now = performance.now();
@@ -32,11 +92,6 @@ function heartbeatTick() {
       if (card) card.classList.add("idle");
     }
   }
-}
-
-function onMessage(slot, payload) {
-  applyMessage(slot, payload);
-  lastSeen[slot] = performance.now();
 }
 
 function connect() {
@@ -52,28 +107,27 @@ function connect() {
     try { m = JSON.parse(e.data); } catch { return; }
     const slot = parseTopicSlot(m.topic);
     if (slot === null) return;
-    onMessage(slot, m.payload || {});
+    applyMessage(slot, m.payload || {});
+    lastSeen[slot] = performance.now();
   };
 }
-
-buildGrid();
 setInterval(heartbeatTick, 100);
 connect();
 
-// --- Per-tile mini-status --------------------------------------------------
-// Available glitch count for the slot, plus any currently-active
-// glitches with countdowns. Same shape as the public overview tiles.
-
+// --- Per-tile glitch status ---------------------------------------------------
 // GLITCH_LABELS + glitchLabel() are declared in SHARED_JS — don't
 // redeclare them here.
 
-const proxyState = subscribeProxyState((snap) =>
-  paintMiniStatus(snap, proxyState ? proxyState.serverNow() : (snap.now_ms || 0)));
+const proxyState = subscribeProxyState((snap) => {
+  paintMiniStatus(snap, proxyState ? proxyState.serverNow() : (snap.now_ms || 0));
+  paintOverride();
+});
 // Repaint at ~4 Hz so the countdown ticks between server pushes.
 setInterval(() => {
   const snap = proxyState.last();
   if (snap) paintMiniStatus(snap, proxyState.serverNow());
 }, 250);
+paintOverride();
 
 function paintMiniStatus(snap, serverNow) {
   if (!snap || !snap.glitches) return;
@@ -85,9 +139,8 @@ function paintMiniStatus(snap, serverNow) {
 
 // --- Reset (wired to /admin/reset?count=N → proxy RESET N) ---------------
 document.getElementById("reset-btn").addEventListener("click", async () => {
-  // GET because the websockets server's process_request gates on
-  // upgrade-eligible methods only. Reset is idempotent so the verb
-  // doesn't matter.
+  // GET for consistency with the other admin actions; reset is
+  // idempotent so the verb doesn't matter.
   const raw = document.getElementById("reset-count").value;
   let count = parseInt(raw, 10);
   if (!Number.isFinite(count) || count < 0) count = 1;
@@ -97,4 +150,3 @@ document.getElementById("reset-btn").addEventListener("click", async () => {
     if (!r.ok) alert(`reset failed: ${r.status}`);
   } catch (e) { alert("reset failed: " + e); }
 });
-

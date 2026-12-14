@@ -24,7 +24,13 @@ const ADMIN_PLAYER_CSS:  &str = include_str!("static/admin_player.css");
 const ADMIN_PLAYER_BODY: &str = include_str!("static/admin_player_body.html");
 const ADMIN_PLAYER_JS:   &str = include_str!("static/admin_player.js");
 
+const ADMIN_PORTS_CSS:  &str = include_str!("static/admin_ports.css");
+const ADMIN_PORTS_BODY: &str = include_str!("static/admin_ports_body.html");
+const ADMIN_PORTS_JS:   &str = include_str!("static/admin_ports.js");
+
 const SHARED_JS_BODY: &str = include_str!("static/shared.js");
+/// Keyboard keymap + the /ws/admin client, shared by both override pages.
+const ADMIN_KEYS_JS:  &str = include_str!("static/admin_keys.js");
 
 /// SHARED_JS in Python prepends `const N64_BODY_PATH = ...;` to the
 /// hand-written script. We do the same at render time so the JS file
@@ -76,7 +82,7 @@ pub fn admin_index_html() -> String {
         "Admin — mupen64plus-input-zmq",
         ADMIN_INDEX_CSS,
         ADMIN_INDEX_BODY,
-        ADMIN_INDEX_JS,
+        &format!("{ADMIN_KEYS_JS}\n{ADMIN_INDEX_JS}"),
     )
 }
 
@@ -85,6 +91,15 @@ pub fn admin_player_html() -> String {
         "Admin player — mupen64plus-input-zmq",
         ADMIN_PLAYER_CSS,
         ADMIN_PLAYER_BODY,
-        ADMIN_PLAYER_JS,
+        &format!("{ADMIN_KEYS_JS}\n{ADMIN_PLAYER_JS}"),
+    )
+}
+
+pub fn admin_ports_html() -> String {
+    wrap(
+        "Ports — mupen64plus-input-zmq",
+        ADMIN_PORTS_CSS,
+        ADMIN_PORTS_BODY,
+        ADMIN_PORTS_JS,
     )
 }

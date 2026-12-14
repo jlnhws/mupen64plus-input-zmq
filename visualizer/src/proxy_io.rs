@@ -102,6 +102,7 @@ fn default_mirror() -> Value {
         "use_admin":       [false, false, false, false],
         "admin_glitched":  [false, false, false, false],
         "glitches":        [0, 0, 0, 0],
+        "route":           [0, 1, 2, 3],
         "active_glitches": {},
     })
 }
@@ -306,6 +307,16 @@ fn spawn_admin_ctrl(
                     let _ = state_tx.send(v);
                     eprintln!("[visualizer] seeded admin-state mirror");
                 }
+            }
+        }
+
+        // Overrides live and die with the admin tabs connected to *this*
+        // process. Any USE_ADMIN still set in the proxy belongs to a
+        // previous visualizer run whose tabs are gone, and would leave
+        // that player frozen, so release them all.
+        for slot in 0..NUM_SLOTS {
+            if req.send(format!("USE_ADMIN {slot} 0").as_str(), 0).is_ok() {
+                let _ = req.recv_string(0);
             }
         }
 

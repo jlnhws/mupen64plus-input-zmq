@@ -12,14 +12,14 @@ A Cargo workspace with three member crates:
   plugin Mupen64Plus loads. It reads one ZMQ SUB socket per
   controller.
 - `proxy/` builds `mupen64-input-zmq-proxy`. Four XSUB/XPUB pairs
-  (one per controller), an admin-override path, the glitch system,
-  and a capture port that re-publishes every forwarded message for
-  observers.
+  (one per controller), player-to-port routing, an admin-override
+  path, the glitch system, and a capture port that re-publishes every
+  forwarded message for observers.
 - `visualizer/` builds `mupen64-input-zmq-visualizer`. HTTP +
   WebSocket server on port 8080 that subscribes to the proxy's
   capture and admin-state ports, draws four live N64 controllers in
-  a browser, and exposes an admin UI for keyboard override and
-  glitch control.
+  a browser, and exposes an admin UI for keyboard override, glitch
+  control and plugging players into ports.
 
 ## Wire format
 
@@ -75,10 +75,11 @@ labels above: `a`, `b`, `z`, `start`, `l`, `r`, `cup`/`cdown`/`cleft`/
 Missing keys default to `false` / `0`.
 
 The proxy parses any of these once on ingress and forwards a single
-4-byte raw frame to the plugin. Slot identity is implicit in which
-socket the message arrives on. The capture port (the one set by
+4-byte raw frame to the plugin, on the emulator port the player is
+plugged into (see Port routing). The capture port (the one set by
 `--capture`) re-emits 3-frame messages
-`[topic = "ctrl.N", seq u32 LE, payload u32 LE]`.
+`[topic = "ctrl.N", seq u32 LE, payload u32 LE]`, where N is the
+player, not the port.
 
 ## Client examples
 
@@ -145,12 +146,53 @@ drops the triggering frame so chording doesn't also steer your car.
 | D-pad U + D + L + R         | inverts the stick X axis |
 | C-up + C-left + C-right     | swaps A and B |
 | L + R triggers              | drops ~98% of frames (controls feel laggy) |
-| D-pad U + C-down            | only the triggerer's paired neighbor is afflicted (P1↔P2, P3↔P4); that slot's inputs are replaced by the triggerer's |
+| D-pad U + C-down            | only the triggerer's paired neighbor is afflicted (see below); that slot's inputs are replaced by the triggerer's |
+
+"Every other slot" means every other *plugged-in* player. Unplugged
+players can't trigger glitches and can't be hit by them; a combo
+with nobody to hit does nothing and doesn't spend a glitch.
+
+The mirror neighbor follows the emulator ports in play, so it pairs
+whoever actually faces each other in the game. Sort the occupied
+ports, then:
+
+| ports in play | pairing |
+|---|---|
+| 4 | 1st↔2nd, 3rd↔4th (ports 1↔2 and 3↔4) |
+| 3 | a ring: each port's neighbor is the next one (1→2→3→1) |
+| 2 | the two pair with each other, whichever ports they are |
+| 1 | no neighbor |
 
 Admins can trigger, clear, or adjust glitch counts from the `/admin`
 web UI without spending from the pool. An admin-issued trigger only
 affects the slot the admin chose; the "every other slot" behaviour
-is specific to player-chord triggers.
+is specific to player-chord triggers. Admin triggers on an unplugged
+player are refused.
+
+## Port routing
+
+A *player* is the front socket a team publishes to; a *port* is the
+emulator's controller port. By default player N is on port N, but an
+admin can plug any player into any port (or unplug them) live, from
+`/admin/ports`, without the team changing anything on their side.
+
+- Two players can't share a port. Plugging into a taken port unplugs
+  whoever was there.
+- An unplugged player's input reaches no port, but still shows up on
+  the visualizer with an UNPLUGGED badge.
+- When a port changes hands, it gets one neutral frame so nothing
+  stays held from the player who left.
+- Glitch pools, glitches and admin overrides belong to the player and
+  follow them to whichever port they're on.
+- Routing survives `RESET`. Set a starting layout with
+  `--route 2,0,-,1` (player N → port, `-` = unplugged).
+
+On `/admin/ports`, drag a plug into a port, or drag it off the
+console to unplug it. Without a mouse: Tab to a plug, then `1`–`4` to
+plug it in or Backspace to unplug. Or click a plug, then click a port.
+
+Plug in every port you might route to (`plugged_0..3=1`), or a player
+can end up on a port the game doesn't see.
 
 ## Build
 
@@ -192,7 +234,7 @@ mupen64plus --set Input-ZMQ[mode]=connect \
             --input ./target/release/libmupen64plus_input_zmq.dylib \
             rom.z64
 
-# 3b. emulator + plugin, 4 players
+# 3b. emulator + plugin, 4 players (also what you want for port routing)
 mupen64plus --set Input-ZMQ[mode]=connect \
             --set Input-ZMQ[plugged_0]=1 \
             --set Input-ZMQ[plugged_1]=1 \
@@ -265,8 +307,9 @@ CLI override: `mupen64plus --set Input-ZMQ[mode]=connect ...`.
 |---              |---|
 | `/`             | 2x2 overview of all four controllers |
 | `/p/1..4`       | per-player page with event log and stats |
-| `/admin`        | basic-auth overview, glitch counts per player, reset button |
+| `/admin`        | basic-auth overview: live state, keyboard override for any player, glitch reset |
 | `/admin/p/1..4` | per-player admin: keyboard override toggle, glitch +/-, click-to-trigger glitches |
+| `/admin/ports`  | drag players' cables into an N64 to choose who's on which emulator port |
 
 Env vars:
 
@@ -281,7 +324,22 @@ MUPEN64_INPUT_ZMQ_ADMIN_USER     default: admin
 MUPEN64_INPUT_ZMQ_ADMIN_PASS     default: admin
 ```
 
-Admin keymap, when override is on:
+On `/admin`, overrides are per-player toggles and several can be on at
+once. Your keyboard controls one of them, the focused player (bright
+outline, KEYBOARD label); the others you hold get neutral input, so
+they stand still. Closing the tab releases everyone. If another admin
+tab grabs a player you hold, it takes over and your tile switches to
+OVERRIDDEN ELSEWHERE. Restarting the visualizer releases any override
+left over from before.
+
+| key          | does |
+|---           |---|
+| `1`–`4`      | focus that player (turns its override on) |
+| click a tile | same as `1`–`4` |
+| Esc          | release the focused player |
+| Shift+Esc    | release every player you hold |
+
+Admin keymap for the focused player:
 
 | key           | N64 |
 |---            |---|
