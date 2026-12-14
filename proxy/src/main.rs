@@ -5,6 +5,11 @@
 //! forwarded message tagged with the slot topic `ctrl.<N>`, useful
 //! for live logging and feeding the web visualizer.
 //!
+//! Naming: "slot" in this file means a *player* (the front socket a
+//! team publishes to) unless it says *port* (the emulator controller
+//! port a back socket feeds). They're the same index until an admin
+//! re-plugs teams — see Port routing below.
+//!
 //! Admin override (phase 2): when `use_admin[N]` is set, the proxy
 //! ignores everything coming in on the regular front[N] and instead
 //! forwards messages from the per-slot `admin-in-N` IPC socket.
@@ -20,23 +25,34 @@
 //!                       every other slot.
 //! - `swap_ab`         — C-up + C-left + C-right pressed; swaps A and
 //!                       B on every other slot.
-//! - `packet_loss`     — L + R together; drops ~80% of input frames
+//! - `packet_loss`     — L + R together; drops ~98% of input frames
 //!                       forwarded to every other slot, making their
 //!                       controls intermittent/laggy.
 //! - `mirror_neighbor` — D-pad up + C-down; afflicts exactly one
 //!                       other slot — the triggerer's paired
-//!                       neighbor (P1↔P2 and P3↔P4) — turning them
-//!                       into a puppet that mirrors the triggerer's
-//!                       input.
+//!                       neighbor by emulator port (see
+//!                       `neighbor_in`) — turning them into a puppet
+//!                       that mirrors the triggerer's input.
+//!
+//! "Every other slot" means every other plugged-in player.
+//!
+//! Port routing: a *player* (team) is the front socket a client
+//! publishes to; a *port* is the emulator controller port (back
+//! socket). `ROUTE[player]` picks the port, or none — the team is
+//! *unplugged*. Everything about a team (glitch pool, glitches,
+//! override, capture topic `ctrl.<player>`) stays keyed by player; only
+//! the final hop to the plugin goes through the route. An unplugged
+//! team's input reaches no port, can't trigger glitches and can't be
+//! hit by them, but is still captured so the visualizer shows it.
 //!
 //! Live state is pushed to an `admin-state` PUB socket so the
 //! visualizer can render glitch counts and active-glitch countdowns.
 //!
 //!     clients (PUB) ─┐
-//!                    ├─→ front[N] (XSUB)─┐
-//!     visualizer ──→ admin-in-N (SUB)────┤  (one branch fwd'd, based on use_admin[N])
+//!                    ├─→ front[P] (XSUB)─┐
+//!     visualizer ──→ admin-in-P (SUB)────┤  (one branch fwd'd, based on use_admin[P])
 //!                                         ↓
-//!                                      back[N] (XPUB) ──→ plugin (SUB)
+//!                              back[ROUTE[P]] (XPUB) ──→ plugin (SUB)
 //!                                         └─────────────→ capture (PUB, optional)
 //!
 //!     visualizer ⇄ admin-ctrl   (REP, text commands)
@@ -66,7 +82,7 @@ const GLITCH_DURATION_MS: u64 = 15_000;
 /// Per-slot minimum interval between capture-port emissions, in ms.
 /// Caps visualizer-facing rate at ~300 events/sec/slot so a flooding
 /// publisher can't starve downstream consumers. The plugin-bound
-/// `backs[slot]` path is unaffected — it just overwrites an atomic.
+/// `backs[port]` path is unaffected — it just overwrites an atomic.
 const CAPTURE_MIN_INTERVAL_MS: u64 = 3;
 
 // BUTTONS bit layout (see src/state.rs):
@@ -201,9 +217,91 @@ const TRIGGER_MASKS: [u32; 4] = [
 /// to special-case its narrower affliction set.
 const MIRROR_NEIGHBOR_IDX: usize = 3;
 
-/// Pick the neighbor of `slot`. Players pair up: P1↔P2 and P3↔P4.
-fn neighbor_of(slot: usize) -> usize {
-    slot ^ 1
+/// Sentinel stored in `ROUTE` for an unplugged team.
+const UNPLUGGED: u32 = u32::MAX;
+
+/// ROUTE[player] = emulator port that player's input is delivered to,
+/// or `UNPLUGGED`. No two players share a port (enforced by
+/// `parse_route`). Identity by default. Only written from the poll
+/// loop thread (SET_ROUTE), so a route change is atomic with respect
+/// to forwarding.
+static ROUTE: [AtomicU32; NUM_SLOTS] = [
+    AtomicU32::new(0),
+    AtomicU32::new(1),
+    AtomicU32::new(2),
+    AtomicU32::new(3),
+];
+
+type Route = [Option<usize>; NUM_SLOTS];
+
+fn current_route() -> Route {
+    let mut r: Route = [None; NUM_SLOTS];
+    for (p, slot) in r.iter_mut().enumerate() {
+        let v = ROUTE[p].load(Ordering::Relaxed);
+        *slot = if v == UNPLUGGED { None } else { Some(v as usize) };
+    }
+    r
+}
+
+fn store_route(r: &Route) {
+    for (p, port) in r.iter().enumerate() {
+        ROUTE[p].store(port.map_or(UNPLUGGED, |x| x as u32), Ordering::Relaxed);
+    }
+}
+
+fn port_of(player: usize) -> Option<usize> {
+    let v = ROUTE[player].load(Ordering::Relaxed);
+    if v == UNPLUGGED { None } else { Some(v as usize) }
+}
+
+fn is_plugged(player: usize) -> bool { port_of(player).is_some() }
+
+/// Parse a route given as one token per player: a port number 0..3 or
+/// `-` for unplugged. Rejects two players on the same port.
+fn parse_route(tokens: &[&str]) -> Result<Route, String> {
+    if tokens.len() != NUM_SLOTS {
+        return Err(format!("expected {NUM_SLOTS} entries, got {}", tokens.len()));
+    }
+    let mut r: Route = [None; NUM_SLOTS];
+    let mut taken = [false; NUM_SLOTS];
+    for (p, tok) in tokens.iter().enumerate() {
+        if *tok == "-" { continue; }
+        let port: usize = tok.parse()
+            .map_err(|_| format!("entry {p}: expected 0..{} or '-', got '{tok}'", NUM_SLOTS - 1))?;
+        if port >= NUM_SLOTS {
+            return Err(format!("entry {p}: port {port} out of range"));
+        }
+        if taken[port] {
+            return Err(format!("port {port} assigned twice"));
+        }
+        taken[port] = true;
+        r[p] = Some(port);
+    }
+    Ok(r)
+}
+
+/// The `mirror_neighbor` target of `player` under `route`, as a player.
+/// Pairing follows the emulator ports in play, so it matches who
+/// actually faces whom in the game. Sort the occupied ports, then:
+///
+/// - even count (2 or 4): consecutive pairs — 1st↔2nd, 3rd↔4th
+/// - odd count (3): a ring — each port's neighbor is the next one
+/// - fewer than 2, or `player` unplugged: no neighbor
+fn neighbor_in(route: &Route, player: usize) -> Option<usize> {
+    let my_port = route[player]?;
+    let mut in_play: Vec<(usize, usize)> = route.iter().enumerate()
+        .filter_map(|(p, port)| port.map(|port| (port, p)))
+        .collect();
+    in_play.sort_unstable();
+    let n = in_play.len();
+    if n < 2 { return None; }
+    let idx = in_play.iter().position(|&(port, _)| port == my_port)?;
+    let other = if n.is_multiple_of(2) { idx ^ 1 } else { (idx + 1) % n };
+    Some(in_play[other].1)
+}
+
+fn neighbor_of(player: usize) -> Option<usize> {
+    neighbor_in(&current_route(), player)
 }
 
 
@@ -321,24 +419,30 @@ fn try_spend_glitch(slot: usize) -> bool {
     }
 }
 
-/// Write the deadlines for a single glitch triggered by `source_slot`,
-/// applying that glitch's affliction pattern (everyone-else vs paired
-/// neighbor). Doesn't touch GLITCHES — caller decides whether to spend.
-fn apply_glitch_from(glitch_idx: usize, source_slot: usize) {
+/// The players a glitch triggered by `source_slot` would land on:
+/// its port-paired neighbor for mirror_neighbor, every other plugged
+/// team for the rest. Empty when the source is unplugged.
+fn glitch_victims(glitch_idx: usize, source_slot: usize) -> Vec<usize> {
+    if !is_plugged(source_slot) { return Vec::new(); }
+    if glitch_idx == MIRROR_NEIGHBOR_IDX {
+        neighbor_of(source_slot).into_iter().collect()
+    } else {
+        (0..NUM_SLOTS).filter(|&k| k != source_slot && is_plugged(k)).collect()
+    }
+}
+
+/// Write the deadlines for a single glitch triggered by `source_slot`
+/// onto `victims`. Doesn't touch GLITCHES — caller decides whether to
+/// spend.
+fn apply_glitch_from(glitch_idx: usize, source_slot: usize, victims: &[usize]) {
     let glitches = [&INVERT_X, &SWAP_AB, &PACKET_LOSS, &MIRROR_NEIGHBOR];
     let c = glitches[glitch_idx];
     let deadline = now_ms() + GLITCH_DURATION_MS;
-    if glitch_idx == MIRROR_NEIGHBOR_IDX {
-        // Narrower than the rest: afflict exactly one slot (the caster's
-        // neighbor) and record who's puppeting them.
-        let target = neighbor_of(source_slot);
-        c.active_until[target].store(deadline, Ordering::Relaxed);
-        MIRROR_TARGET[target].store(source_slot as u32, Ordering::Relaxed);
-    } else {
-        for k in 0..NUM_SLOTS {
-            if k != source_slot {
-                c.active_until[k].store(deadline, Ordering::Relaxed);
-            }
+    for &k in victims {
+        c.active_until[k].store(deadline, Ordering::Relaxed);
+        if glitch_idx == MIRROR_NEIGHBOR_IDX {
+            // Record who's puppeting them.
+            MIRROR_TARGET[k].store(source_slot as u32, Ordering::Relaxed);
         }
     }
 }
@@ -347,24 +451,32 @@ fn apply_glitch_from(glitch_idx: usize, source_slot: usize) {
 /// affliction-pattern relationship. Used by the admin "cast on this
 /// player" UI where the operator just wants the named glitch to land
 /// on the named victim for the standard duration. For mirror_neighbor,
-/// the victim mirrors *their own* paired neighbor.
-fn afflict_glitch_on(glitch_idx: usize, victim_slot: usize) {
+/// the victim mirrors *their own* paired neighbor. Unplugged victims
+/// (or a mirror with no neighbor in play) are refused.
+fn afflict_glitch_on(glitch_idx: usize, victim_slot: usize) -> Result<(), &'static str> {
+    if !is_plugged(victim_slot) { return Err("ERR unplugged"); }
+    let mirror_src = if glitch_idx == MIRROR_NEIGHBOR_IDX {
+        Some(neighbor_of(victim_slot).ok_or("ERR no_neighbor")?)
+    } else {
+        None
+    };
     let glitches = [&INVERT_X, &SWAP_AB, &PACKET_LOSS, &MIRROR_NEIGHBOR];
     let c = glitches[glitch_idx];
     let deadline = now_ms() + GLITCH_DURATION_MS;
     c.active_until[victim_slot].store(deadline, Ordering::Relaxed);
-    if glitch_idx == MIRROR_NEIGHBOR_IDX {
-        MIRROR_TARGET[victim_slot]
-            .store(neighbor_of(victim_slot) as u32, Ordering::Relaxed);
+    if let Some(src) = mirror_src {
+        MIRROR_TARGET[victim_slot].store(src as u32, Ordering::Relaxed);
     }
+    Ok(())
 }
 
-/// Process the trigger combos on a forwarded message originating from
+/// Process the trigger combos on a message originating from
 /// `source_slot`. Each glitch's prev_trigger is latched against the
 /// current bitmap so a held combo only fires once. On a rising edge we
-/// try to spend one glitch from the source slot; if the pool is empty,
-/// nothing activates but the latch still updates. Returns true if any
-/// state changed (glitch spent or deadline written).
+/// try to spend one glitch from the source slot; if there's nobody to
+/// hit (source unplugged, no neighbor in play, no other plugged team)
+/// or the pool is empty, nothing activates but the latch still
+/// updates. Returns true if any state changed.
 fn maybe_trigger_glitches(source_slot: usize, packed: u32) -> bool {
     let bits = packed & 0x3FFF;
     let mut changed = false;
@@ -373,11 +485,39 @@ fn maybe_trigger_glitches(source_slot: usize, packed: u32) -> bool {
         let glitches = [&INVERT_X, &SWAP_AB, &PACKET_LOSS, &MIRROR_NEIGHBOR];
         let was = glitches[i].prev_trigger[source_slot].swap(pressed, Ordering::Relaxed);
         if !(pressed && !was) { continue; }
+        let victims = glitch_victims(i, source_slot);
+        if victims.is_empty() { continue; }
         if !try_spend_glitch(source_slot) { continue; }
-        apply_glitch_from(i, source_slot);
+        apply_glitch_from(i, source_slot, &victims);
         changed = true;
     }
     changed
+}
+
+/// Apply a new route. Ports whose occupant changed get one neutral
+/// frame so nothing stays held from the team that left. Glitches on
+/// teams that just got unplugged are cleared, and so is any mirror
+/// puppeting from a now-unplugged source.
+fn set_route(new: &Route, backs: &[zmq::Socket]) {
+    let old = current_route();
+    store_route(new);
+    let occupant = |r: &Route, port: usize| r.iter().position(|p| *p == Some(port));
+    for (port, back) in backs.iter().enumerate() {
+        if occupant(&old, port) != occupant(new, port) {
+            let _ = back.send(&0u32.to_le_bytes()[..], 0);
+        }
+    }
+    for k in 0..NUM_SLOTS {
+        if new[k].is_none() {
+            for (_, c) in all_glitches() {
+                c.active_until[k].store(0, Ordering::Relaxed);
+            }
+        }
+        let src = MIRROR_TARGET[k].load(Ordering::Relaxed) as usize;
+        if src < NUM_SLOTS && new[src].is_none() {
+            MIRROR_NEIGHBOR.active_until[k].store(0, Ordering::Relaxed);
+        }
+    }
 }
 
 /// Index of a glitch by its registry name, for admin-issued TRIGGER_GLITCH. None
@@ -481,6 +621,7 @@ fn compute_poll_timeout() -> i64 {
 ///     "use_admin":    [bool; 4],
 ///     "admin_glitched": [bool; 4],
 ///     "glitches":       [u32;  4],
+///     "route":          [u32 | null; 4],   (port per player, null = unplugged)
 ///     "active_glitches": {
 ///        "<name>": { "active_until_ms": [u64; 4] }, ...
 ///     }
@@ -509,6 +650,7 @@ fn build_state_snapshot() -> String {
         "use_admin":       use_admin,
         "admin_glitched":  admin_glitched,
         "glitches":        glitches,
+        "route":           current_route(),
         "active_glitches": Value::Object(active_glitches),
     }).to_string()
 }
@@ -538,6 +680,7 @@ struct Args {
     admin_ctrl:     String,
     admin_state:    String,
     capture:        Option<String>,
+    route:          Route,
 }
 
 /// Client-facing endpoints. Either a common base with per-slot suffix
@@ -577,6 +720,9 @@ fn print_help() {
     eprintln!("  --admin-state EP      PUB state-snapshot socket, IPC ONLY");
     eprintln!("                         (default {DEFAULT_ADMIN_STATE})");
     eprintln!("  --capture    EP       capture endpoint (PUB) re-publishing 'ctrl.N' + payload");
+    eprintln!("  --route R             initial player->port routing, one entry per player:");
+    eprintln!("                         a port 0..3 or '-' for unplugged, e.g. 2,0,-,1");
+    eprintln!("                         (default 0,1,2,3). Admins can change it live.");
     eprintln!("  -h, --help            show this help");
 }
 
@@ -588,6 +734,7 @@ fn parse_args() -> Result<Args, String> {
     let mut admin_ctrl      = DEFAULT_ADMIN_CTRL.to_string();
     let mut admin_state     = DEFAULT_ADMIN_STATE.to_string();
     let mut capture: Option<String> = None;
+    let mut route: Route = [Some(0), Some(1), Some(2), Some(3)];
 
     let mut it = env::args().skip(1);
     while let Some(opt) = it.next() {
@@ -614,6 +761,11 @@ fn parse_args() -> Result<Args, String> {
             "--admin-ctrl"    => admin_ctrl    = it.next().ok_or("missing --admin-ctrl value")?,
             "--admin-state"   => admin_state   = it.next().ok_or("missing --admin-state value")?,
             "--capture"       => capture       = Some(it.next().ok_or("missing --capture value")?),
+            "--route" => {
+                let raw = it.next().ok_or("missing --route value")?;
+                let tokens: Vec<&str> = raw.split(',').map(str::trim).collect();
+                route = parse_route(&tokens).map_err(|e| format!("--route: {e}"))?;
+            }
             "-h" | "--help"   => { print_help(); std::process::exit(0); }
             other => return Err(format!("unknown arg: {other}")),
         }
@@ -645,7 +797,7 @@ fn parse_args() -> Result<Args, String> {
     if !admin_state.starts_with("ipc://") {
         return Err("--admin-state must be ipc:// (admin state is local-only)".into());
     }
-    Ok(Args { fronts, back_base, admin_in_base, admin_ctrl, admin_state, capture })
+    Ok(Args { fronts, back_base, admin_in_base, admin_ctrl, admin_state, capture, route })
 }
 
 fn endpoint_from_base(base: &str, slot: usize) -> String {
@@ -756,6 +908,9 @@ fn main() -> ExitCode {
         None => None,
     };
 
+    store_route(&args.route);
+    eprintln!("route (player -> port): {}", fmt_route(&args.route));
+
     eprintln!("proxy running. Ctrl+C to stop.");
 
     let admin_ctrl_idx = 3 * NUM_SLOTS;
@@ -783,7 +938,9 @@ fn main() -> ExitCode {
                 drain(&fronts[slot], &backs, capture.as_ref(),
                       slot, /*forward=*/!use_admin, &mut state_changed);
             }
-            // Back XPUB carries subscription messages upstream.
+            // Back XPUB carries subscription messages upstream. Fronts
+            // already subscribe to everything, so it doesn't matter
+            // that this is indexed by port rather than routed.
             if items[NUM_SLOTS + slot].is_readable() {
                 if let Ok(frames) = backs[slot].recv_multipart(zmq::DONTWAIT) {
                     send_frames(&fronts[slot], &frames);
@@ -796,7 +953,7 @@ fn main() -> ExitCode {
             }
         }
         if items[admin_ctrl_idx].is_readable() {
-            if handle_admin_ctrl(&admin_ctrl) {
+            if handle_admin_ctrl(&admin_ctrl, &backs) {
                 state_changed = true;
             }
         }
@@ -822,15 +979,16 @@ fn main() -> ExitCode {
 /// 2-frame `[seq, payload]` (clients still send a seq); we normalize
 /// the payload to a packed u32 once and operate on that for the rest
 /// of the pipeline. The plugin receives a single 4-byte frame on
-/// backs[slot] (no seq — the slot identity is implicit in which
-/// socket it arrives on). Capture port still gets the full
+/// `backs[port_of(slot)]` (no seq — the port identity is implicit in
+/// which socket it arrives on). Capture port still gets the full
 /// `[topic, seq, payload]` so visualizers can show sequence numbers.
 ///
 /// While forwarding, trigger detection runs against the source slot,
 /// any active glitch is applied to the outbound payload, and any slot
 /// currently mirroring `slot` gets a fresh payload fanned out to *its*
-/// back socket — so a puppeted player keeps receiving frames even
-/// when their own input pipeline is silent.
+/// port — so a puppeted player keeps receiving frames even when their
+/// own input pipeline is silent. An unplugged slot's input only goes
+/// to capture.
 fn drain(
     src:           &zmq::Socket,
     backs:         &[zmq::Socket],
@@ -847,10 +1005,17 @@ fn drain(
                 let Some(packed) = normalize_to_raw(&frames[1]) else { continue };
                 // Always update rising-edge latches + maybe spend a
                 // glitch. The trigger machinery should see every frame
-                // even when we drop the input below.
+                // even when we drop the input below. (An unplugged
+                // source only updates its latches; nothing fires.)
                 if maybe_trigger_glitches(slot, packed) {
                     *state_changed = true;
                 }
+                // Unplugged: the input reaches no port, but still goes
+                // out on capture (raw) so the team can see it's live.
+                let Some(port) = port_of(slot) else {
+                    emit_capture(capture, slot, &frames[0], packed);
+                    continue;
+                };
                 // Drop any input whose buttons satisfy a glitch trigger
                 // combo: the player meant to cast, not to steer with
                 // all the chord buttons pressed. The plugin keeps the
@@ -864,15 +1029,8 @@ fn drain(
                 // trigger frame, so the mirror keeps the prior state).
                 LAST_PAYLOAD[slot].store(packed, Ordering::Relaxed);
                 if let Some(out) = apply_glitches(slot, packed) {
-                    let _ = backs[slot].send(&out.to_le_bytes()[..], 0);
-                    if let Some(c) = capture {
-                        if capture_throttle_ok(slot) {
-                            let topic = format!("ctrl.{slot}");
-                            let _ = c.send(topic.as_bytes(), zmq::SNDMORE);
-                            let _ = c.send(&frames[0][..], zmq::SNDMORE);
-                            let _ = c.send(&out.to_le_bytes()[..], 0);
-                        }
-                    }
+                    let _ = backs[port].send(&out.to_le_bytes()[..], 0);
+                    emit_capture(capture, slot, &frames[0], out);
                 }
                 fan_out_to_mirrors(slot, &frames[0], packed, backs, capture);
             }
@@ -885,9 +1043,9 @@ fn drain(
 
 /// For every slot currently mirroring `source_slot`, apply *that*
 /// slot's glitches on top of the source's buffered (pre-glitch) payload
-/// and forward to its back socket + capture. Skip destinations whose
-/// admin override is authoritative — those only receive glitches when
-/// the per-slot `admin_glitched` flag is set.
+/// and forward to its port + capture. Skip unplugged destinations, and
+/// those whose admin override is authoritative — those only receive
+/// glitches when the per-slot `admin_glitched` flag is set.
 fn fan_out_to_mirrors(
     source_slot:    usize,
     seq_frame:      &[u8],
@@ -905,17 +1063,29 @@ fn fan_out_to_mirrors(
         {
             continue;
         }
+        let Some(port) = port_of(k) else { continue };
         let Some(out) = apply_glitches(k, source_payload) else { continue };
-        let _ = backs[k].send(&out.to_le_bytes()[..], 0);
-        if let Some(c) = capture {
-            if capture_throttle_ok(k) {
-                let topic = format!("ctrl.{k}");
-                let _ = c.send(topic.as_bytes(), zmq::SNDMORE);
-                let _ = c.send(seq_frame, zmq::SNDMORE);
-                let _ = c.send(&out.to_le_bytes()[..], 0);
-            }
-        }
+        let _ = backs[port].send(&out.to_le_bytes()[..], 0);
+        emit_capture(capture, k, seq_frame, out);
     }
+}
+
+/// Re-publish one frame on the capture port as `[ctrl.<player>, seq,
+/// payload]`, subject to the per-player throttle.
+fn emit_capture(capture: Option<&zmq::Socket>, player: usize, seq_frame: &[u8], payload: u32) {
+    let Some(c) = capture else { return };
+    if !capture_throttle_ok(player) { return; }
+    let topic = format!("ctrl.{player}");
+    let _ = c.send(topic.as_bytes(), zmq::SNDMORE);
+    let _ = c.send(seq_frame, zmq::SNDMORE);
+    let _ = c.send(&payload.to_le_bytes()[..], 0);
+}
+
+fn fmt_route(r: &Route) -> String {
+    r.iter()
+        .map(|p| p.map_or_else(|| "-".to_string(), |x| x.to_string()))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn send_frames(sock: &zmq::Socket, frames: &[Vec<u8>]) {
@@ -945,13 +1115,21 @@ fn send_frames(sock: &zmq::Socket, frames: &[Vec<u8>]) {
 ///     CLEAR_GLITCH <slot> <glitch_name>
 ///                                 -> "OK"  (clear the named glitch on
 ///                                    `slot` immediately)
+///     SET_ROUTE <p0> <p1> <p2> <p3>
+///                                 -> "OK"  (player N -> emulator port
+///                                    pN, 0..3, or '-' for unplugged;
+///                                    two players can't share a port.
+///                                    Survives RESET.)
 ///     GET_STATE                   -> JSON snapshot (same shape as
 ///                                    admin-state push)
+///
+/// TRIGGER_GLITCH replies "ERR unplugged" for an unplugged victim and
+/// "ERR no_neighbor" for a mirror with no neighbor in play.
 ///
 /// Always sends exactly one reply (REQ/REP demands it). Returns true
 /// if a state-affecting command ran (so the caller can also push the
 /// new state over admin-state).
-fn handle_admin_ctrl(sock: &zmq::Socket) -> bool {
+fn handle_admin_ctrl(sock: &zmq::Socket, backs: &[zmq::Socket]) -> bool {
     let req = match sock.recv_string(0) {
         Ok(Ok(s)) => s,
         _ => {
@@ -992,10 +1170,10 @@ fn handle_admin_ctrl(sock: &zmq::Socket) -> bool {
         },
         ["TRIGGER_GLITCH", slot, name] => match slot.parse::<usize>() {
             Ok(s) if s < NUM_SLOTS => match glitch_index_by_name(name) {
-                Some(i) => {
-                    afflict_glitch_on(i, s);
-                    ("OK".to_string(), true)
-                }
+                Some(i) => match afflict_glitch_on(i, s) {
+                    Ok(())   => ("OK".to_string(), true),
+                    Err(e)   => (e.to_string(), false),
+                },
                 None => ("ERR unknown_glitch".to_string(), false),
             },
             _ => ("ERR bad_args".to_string(), false),
@@ -1011,9 +1189,79 @@ fn handle_admin_ctrl(sock: &zmq::Socket) -> bool {
             },
             _ => ("ERR bad_args".to_string(), false),
         },
+        ["SET_ROUTE", rest @ ..] => match parse_route(rest) {
+            Ok(r) => {
+                set_route(&r, backs);
+                eprintln!("route (player -> port): {}", fmt_route(&r));
+                ("OK".to_string(), true)
+            }
+            Err(e) => (format!("ERR bad_route {e}"), false),
+        },
         ["GET_STATE"] => (build_state_snapshot(), false),
         _ => ("ERR unknown_cmd".to_string(), false),
     };
     let _ = sock.send(&reply, 0);
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_route_accepts_ports_and_unplugged() {
+        assert_eq!(parse_route(&["0", "1", "2", "3"]), Ok([Some(0), Some(1), Some(2), Some(3)]));
+        assert_eq!(parse_route(&["2", "-", "0", "-"]), Ok([Some(2), None, Some(0), None]));
+        assert_eq!(parse_route(&["-", "-", "-", "-"]), Ok([None; 4]));
+    }
+
+    #[test]
+    fn parse_route_rejects_bad_input() {
+        assert!(parse_route(&["0", "0", "1", "2"]).is_err()); // shared port
+        assert!(parse_route(&["0", "1", "2"]).is_err());      // too short
+        assert!(parse_route(&["0", "1", "2", "4"]).is_err()); // out of range
+        assert!(parse_route(&["0", "1", "x", "3"]).is_err()); // junk
+    }
+
+    #[test]
+    fn four_in_play_pairs_consecutive_ports() {
+        // Identity: P1<->P2, P3<->P4, same as before routing existed.
+        let r = [Some(0), Some(1), Some(2), Some(3)];
+        assert_eq!(neighbor_in(&r, 0), Some(1));
+        assert_eq!(neighbor_in(&r, 1), Some(0));
+        assert_eq!(neighbor_in(&r, 2), Some(3));
+        assert_eq!(neighbor_in(&r, 3), Some(2));
+        // Pairing follows ports: team 0 on port 3 pairs with whoever is on port 2.
+        let r = [Some(3), Some(0), Some(2), Some(1)];
+        assert_eq!(neighbor_in(&r, 0), Some(2));
+        assert_eq!(neighbor_in(&r, 1), Some(3));
+    }
+
+    #[test]
+    fn two_in_play_pair_with_each_other() {
+        // Teams 2 and 4 (players 1 and 3) on ports 1 and 2.
+        let r = [None, Some(0), None, Some(1)];
+        assert_eq!(neighbor_in(&r, 1), Some(3));
+        assert_eq!(neighbor_in(&r, 3), Some(1));
+        assert_eq!(neighbor_in(&r, 0), None);
+        // Non-adjacent ports still pair.
+        let r = [Some(0), None, Some(3), None];
+        assert_eq!(neighbor_in(&r, 0), Some(2));
+        assert_eq!(neighbor_in(&r, 2), Some(0));
+    }
+
+    #[test]
+    fn three_in_play_form_a_ring() {
+        let r = [Some(0), Some(1), Some(2), None];
+        assert_eq!(neighbor_in(&r, 0), Some(1));
+        assert_eq!(neighbor_in(&r, 1), Some(2));
+        assert_eq!(neighbor_in(&r, 2), Some(0));
+        assert_eq!(neighbor_in(&r, 3), None);
+    }
+
+    #[test]
+    fn one_in_play_has_no_neighbor() {
+        let r = [None, None, Some(2), None];
+        assert_eq!(neighbor_in(&r, 2), None);
+    }
 }
